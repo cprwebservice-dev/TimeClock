@@ -27239,24 +27239,8 @@ console.info("[TimeClock] FIX16BS Acting Manager Admin Center shortcut active");
     }
   }
 
-  async function refreshWorkPatternAttendanceV61419(empCodes=[],effectiveMonth=''){
-    const codes=[...new Set((empCodes||[]).map(x=>String(x||'').trim()).filter(Boolean))];
-    const start=workPatternMonthStartV61419(effectiveMonth);
-    const today=window.TimeClockCalendarV61448.today();
-    if(!codes.length||!start||start>today)return {skipped:true};
-    const end=[today,workPatternMonthEndV61419(start)].sort()[0];
-    const chunks=[];for(let i=0;i<codes.length;i+=40)chunks.push(codes.slice(i,i+40));
-    let completed=0;
-    for(const chunk of chunks){
-      try{
-        await rpc('ta_refresh_attendance_consistency_v61415',{p_start_date:start,p_end_date:end,p_emp_codes:chunk});
-        completed+=chunk.length;
-      }catch(error){
-        console.warn('V6.14.19 month attendance refresh chunk failed:',error);
-      }
-    }
-    return {start,end,completed,total:codes.length};
-  }
+  // R18: Work Pattern writes enqueue historical/today recalculation via GA/GF triggers.
+  // Do not run the legacy synchronous whole-month attendance refresh here.
   async function saveEmployeePattern(){
     const emp=$('epEmpCode')?.value;
     const row=wp.employees.find(r=>String(r.emp_code)===String(emp))||{};
@@ -27289,9 +27273,8 @@ console.info("[TimeClock] FIX16BS Acting Manager Admin Center shortcut active");
       $('employeePatternModal').classList.add('hidden');
       invalidateWorkPatternScheduleV61416([emp]);
       setWorkPatternReferenceMonthV61419(normalizedFrom);
-      const attendanceRefresh=await refreshWorkPatternAttendanceV61419([emp],normalizedFrom);
       await loadEmployeePatterns();
-      if(attendanceRefresh?.total&&attendanceRefresh.completed<attendanceRefresh.total)app()?.toast?.('บันทึก Work Pattern แล้ว แต่การ Refresh Attendance บางส่วนไม่สำเร็จ กรุณาใช้เมนูประมวลผล Attendance ใหม่สำหรับช่วงที่เกี่ยวข้อง','warning');
+      app()?.toast?.('ระบบจะคำนวณเวลาทำงานตามคิวอัตโนมัติ วันที่ปัจจุบันรอจนสิ้นสุดเงื่อนไขกะ','info');
       app()?.toast?.(`บันทึก ${patternShortLabelV61416(pattern)} • ${period==='NIGHT'?'กะดึก':'กะเช้า'} ${shift.code} • มีผลเต็มเดือน ${workPatternMonthLabelV61419(normalizedFrom)}`,'success');
       if(Number(result?.same_month_legacy_rows_removed||0)>0)app()?.toast?.('ระบบรวมข้อมูลเดิมที่เคยเริ่มกลางเดือนให้เป็น Monthly Baseline แล้ว','info');
     }catch(e){app()?.toast?.(app()?.humanError?.(e)||e.message||String(e),'error');}
@@ -27358,10 +27341,9 @@ ${names}${extra}
       const result=await rpc('ta_assign_employee_work_patterns_bulk_v61419',{p_rows:rows});
       invalidateWorkPatternScheduleV61416(rows.map(r=>r.emp_code));
       setWorkPatternReferenceMonthV61419(effectiveFrom);
-      const attendanceRefresh=await refreshWorkPatternAttendanceV61419(rows.map(r=>r.emp_code),effectiveFrom);
       wp.selectedEmployees.clear();
       await loadEmployeePatterns();
-      if(attendanceRefresh?.total&&attendanceRefresh.completed<attendanceRefresh.total)app()?.toast?.(`บันทึก Work Pattern ครบแล้ว แต่ Refresh Attendance สำเร็จ ${attendanceRefresh.completed.toLocaleString('th-TH')}/${attendanceRefresh.total.toLocaleString('th-TH')} คน • สามารถใช้เมนูประมวลผล Attendance ใหม่สำหรับรายการที่เหลือ`,'warning');
+      app()?.toast?.('ระบบจะคำนวณเวลาทำงานตามคิวอัตโนมัติ วันที่ปัจจุบันรอจนสิ้นสุดเงื่อนไขกะ','info');
       app()?.toast?.(`บันทึกสำเร็จ ${Number(result?.processed_rows||rows.length).toLocaleString('th-TH')} คน • มีผลเต็มเดือน ${workPatternMonthLabelV61419(effectiveFrom)}`,'success');
     }catch(e){app()?.toast?.(app()?.humanError?.(e)||e.message||String(e),'error');}
     finally{app()?.hideLoading?.();updateBulkWorkPatternControlsV61416();}
