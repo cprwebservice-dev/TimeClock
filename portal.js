@@ -1,7 +1,7 @@
 /* V6.15.29 FIX16AZ Employee Portal Suspension Overlay */
 (function(){
   "use strict";
-  const VERSION="6.15.11";
+  const VERSION="6.15.29-portal-r3-20261130";
   const CFG_KEY="ta_supabase_config_v1";
   const SESSION_KEY="ta_employee_portal_session_v61482";
   const TEAM_KEY="ta_employee_portal_team_v61482";
@@ -13,6 +13,11 @@
   const rawPunchCacheV61501=new Map();
   const attendanceByDateV61503=new Map();
   let attendanceLoadErrorV61504="";
+  let scheduleErrorR3="", scheduleLoadingR3=false, scheduleSeqR3=0, timeSeqR3=0;
+  let timeMonthR3=new Date(), timeRowsR3=[], timeStateR3="idle", authBusyR3=false, refreshBusyR3=false;
+  let requestErrorR3="", notificationErrorR3="";
+  const readInFlightR3=new Map();
+  const readRpcR3=new Set(["ta_portal_me_v61482","ta_portal_team_public_v61482","ta_portal_get_my_calendar_v61482","ta_portal_get_my_partial_leave_overlays_v61511","ta_portal_get_my_suspensions_v616az","ta_portal_get_my_attendance_range_v61503","ta_portal_get_my_requests_v61482","ta_portal_get_notifications_v61482","ta_portal_get_same_shift_team_v61509","ta_portal_get_my_raw_punches_v61501","ta_portal_get_time_certification_state_v61509","ta_portal_get_my_dayoff_balance_v61494"]);
   let lastScheduleSyncV61507=0;
   let scheduleSyncingV61507=false;
 
@@ -36,22 +41,46 @@
   function toast(msg,type="info"){const el=$("portalToast");el.textContent=msg;el.className=`portal-toast ${type}`;clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.add("hidden"),3500);}
   function loading(on,text="กำลังโหลด..."){const el=$("portalLoading");$("portalLoadingText").textContent=text;el.classList.toggle("hidden",!on);}
   function friendly(e){const m=String(e?.message||e||"");if(m.includes("PORTAL_LOGIN_INVALID"))return"รหัสพนักงานหรือ PIN ไม่ถูกต้อง";if(m.includes("PORTAL_LOCKED_15_MINUTES"))return"กรอก PIN ผิดเกินกำหนด ระบบล็อกชั่วคราว 15 นาที";if(m.includes("ACTIVATION_CODE_INVALID"))return"Activation Code ไม่ถูกต้อง";if(m.includes("ACTIVATION_CODE_EXPIRED"))return"Activation Code หมดอายุ กรุณาขอ Code ใหม่จาก Manager";if(m.includes("PORTAL_EMPLOYEE_NOT_IN_TEAM"))return"รหัสพนักงานไม่อยู่ในทีมของ Link นี้";if(m.includes("PORTAL_NOT_ENABLED"))return"HR ยังไม่ได้เปิดสิทธิ์ Employee Portal";if(m.includes("PIN_TOO_EASY"))return"PIN ง่ายเกินไป กรุณาตั้งเลขอื่น";if(m.includes("PIN_CANNOT_MATCH_EMPLOYEE_ID"))return"PIN ห้ามตรงกับเลขท้ายรหัสพนักงาน";if(m.includes("PIN_MUST_BE_6_DIGITS"))return"PIN ต้องเป็นตัวเลข 6 หลัก";if(m.includes("PORTAL_SESSION_INVALID_OR_EXPIRED"))return"Session หมดอายุ กรุณาเข้าสู่ระบบใหม่";if(m.includes("PORTAL_DATE_RANGE_MAX_63_DAYS"))return"ช่วงวันที่ปฏิทินกว้างเกินกำหนด กรุณารีเฟรชหน้าเว็บ";if(m.includes("DUPLICATE_TIME_CERTIFICATION_REQUEST"))return"วันที่นี้มีคำขอรับรองเวลาที่ยังรอดำเนินการอยู่แล้ว";if(m.includes("DUPLICATE_TIME_ISSUE_REQUEST"))return"วันที่นี้มีคำขอรับรองเวลาที่ยังรอดำเนินการอยู่แล้ว";if(m.includes("TIME_CERTIFICATION_NOT_ALLOWED_NON_WORKDAY"))return"วันหยุด วันหยุดนักขัตฤกษ์ และวันลา ไม่สามารถขอรับรองเวลาได้";if(m.includes("TIME_CERTIFICATION_SCHEDULE_NOT_FOUND"))return"ไม่พบข้อมูลกะของวันที่เลือก กรุณาตรวจสอบตารางกะก่อน";if(m.includes("TIME_CERTIFICATION_FUTURE_NOT_ALLOWED"))return"ไม่สามารถขอรับรองเวลาล่วงหน้าได้";if(m.includes("TIME_CERTIFICATION_PERIOD_CLOSED_MANUAL"))return"รอบรับรองเวลาของเดือนนี้ถูกปิดแล้ว กรุณาติดต่อ Manager/HR";if(m.includes("TIME_CERTIFICATION_PERIOD_CLOSED_DEADLINE"))return"พ้นกำหนดรับรองเวลาของรอบระบบแล้ว กรุณาติดต่อ Manager/HR";if(m.includes("TIME_CERTIFICATION_PERIOD_NOT_AVAILABLE"))return"รอบรับรองเวลายังไม่พร้อมใช้งาน";if(m.includes("PORTAL_HOME_TEAM_DATE_RANGE"))return"หน้าแรกดูเพื่อนร่วมกะได้เฉพาะวันนี้และเมื่อวาน";if(m.includes("WORK_DATE_REQUIRED"))return"กรุณาเลือกวันที่ก่อนดูข้อมูลการลงเวลา";if(m.includes("REQUEST_DATE_CONFLICT"))return"วันที่เลือกมีคำขออื่นที่กำลังดำเนินการและมีผลต่อกะ/วันหยุด/ลาอยู่แล้ว";if(m.includes("DAYOFF_SWAP_SOURCE_NOT_DAYOFF"))return"วันที่ต้นทางไม่ใช่วันหยุดที่ใช้โควต้า";if(m.includes("DAYOFF_SWAP_TARGET_MUST_BE_WORKDAY"))return"วันที่ต้องการหยุดแทนต้องเป็นวันทำงาน";if(m.includes("DAYOFF_SWAP_PUBLIC_HOLIDAY_NOT_ALLOWED"))return"วันหยุดนักขัตฤกษ์ไม่สามารถนำมาสลับวันหยุดได้";if(m.includes("DAYOFF_SWAP_SAME_MONTH_REQUIRED"))return"การสลับวันหยุดต้องอยู่ภายในเดือนเดียวกัน";if(m.includes("REQUEST_EDIT_NOT_ALLOWED"))return"แก้ไขไม่ได้ เพราะ Manager เริ่มพิจารณาหรือคำขอนี้ปิดแล้ว";if(m.includes("DAYOFF_ADD_NO_REQUESTABLE_BALANCE"))return"โควต้าวันหยุดที่สามารถขอเพิ่มได้หมดแล้ว";if(m.includes("DAYOFF_ADD_TARGET_MUST_BE_WORKDAY"))return"ขอหยุดเพิ่มได้เฉพาะวันที่เป็นวันทำงาน";if(m.includes("DAYOFF_ADD_PUBLIC_HOLIDAY_NOT_ALLOWED"))return"วันหยุดนักขัตฤกษ์ไม่สามารถใช้คำขอหยุดเพิ่มได้";if(m.includes("DAYOFF_EMPLOYEE_PORTAL_FUTURE_ONLY"))return"Employee Portal ขอวันหยุดได้เฉพาะวันที่หลังวันปัจจุบัน หากต้องการดำเนินการย้อนหลังให้แจ้ง Manager";if(m.includes("DAYOFF_REQUEST_SAME_MONTH_REQUIRED"))return"ขอสลับวันหยุดได้เฉพาะภายในเดือนเดียวกัน";if(m.includes("DAYOFF_ADD_TARGET_MUST_MATCH_REQUEST_DATE"))return"วันที่ขอหยุดเพิ่มไม่สอดคล้องกับเดือนที่เลือก กรุณาเลือกใหม่";if(m.includes("DAYOFF_SWAP_SOURCE_NOT_DAYOFF"))return"กรุณาเลือกวันหยุดเดิมก่อน";if(m.includes("DAYOFF_SWAP_TARGET_MUST_BE_WORKDAY"))return"วันที่ต้องการหยุดแทนต้องเป็นวันทำงาน";if(m.includes("DAYOFF_SWAP_PUBLIC_HOLIDAY_NOT_ALLOWED"))return"ไม่สามารถสลับกับวันหยุดนักขัตฤกษ์ได้";if(m.includes("LEAVE_EMPLOYEE_PORTAL_NO_PAST_DATE"))return"ไม่สามารถขอลาย้อนหลังได้ หากต้องการปรับตารางย้อนหลังให้แจ้ง Manager";if(m.includes("LEAVE_NOT_ALLOWED_NON_WORKDAY"))return"ไม่สามารถขอลาในวันหยุดหรือวันหยุดนักขัตฤกษ์ได้";if(m.includes("LEAVE_TYPE_NOT_ALLOWED"))return"กรุณาเลือกประเภทการลาตามรายการที่ระบบกำหนด";if(m.includes("LEAVE_PARTIAL_NOT_ALLOWED_FOR_TYPE"))return"ประเภทการลานี้กำหนดให้ลาเต็มวันเท่านั้น";if(m.includes("LEAVE_PARTIAL_SINGLE_DAY_ONLY"))return"ลาบางส่วนต้องอยู่ภายในวันเดียวกัน";if(m.includes("LEAVE_PARTIAL_TIME_REQUIRED"))return"กรุณาระบุเวลาเริ่มและเวลาสิ้นสุดของการลาบางส่วน";if(m.includes("LEAVE_PARTIAL_END_AFTER_START_REQUIRED"))return"เวลาสิ้นสุดการลาต้องมากกว่าเวลาเริ่ม";if(m.includes("PERSONAL_LEAVE_PARTIAL_MIN_60_MINUTES"))return"ลากิจบางส่วนกำหนดขั้นต่ำ 1 ชั่วโมง";if(m.includes("VACATION_LEAVE_PARTIAL_MIN_180_MINUTES"))return"ลาพักร้อนบางส่วนกำหนดขั้นต่ำ 3 ชั่วโมง";if(m.includes("ORDINATION_MIN_SERVICE_1_YEAR"))return"ลาอุปสมบทกำหนดอายุงาน 1 ปีขึ้นไป";if(m.includes("ORDINATION_EMPLOYEE_START_DATE_REQUIRED"))return"ระบบไม่พบวันเริ่มงาน จึงยังตรวจสิทธิ์ลาอุปสมบทไม่ได้ กรุณาติดต่อ Manager/HR";if(m.includes("PARTIAL_LEAVE_SHIFT_REQUIRED"))return"ไม่พบเวลาเริ่ม/สิ้นสุดกะของวันที่เลือก กรุณาตรวจตารางกะก่อน";if(m.includes("PARTIAL_LEAVE_OUTSIDE_SHIFT"))return"ช่วงลาบางส่วนต้องอยู่ภายในกะทำงานของ Work Date ที่เลือก";if(m.includes("PARTIAL_LEAVE_MUST_NOT_COVER_FULL_SHIFT"))return"ช่วงลาครอบคลุมทั้งกะ กรุณาเลือกลาเต็มวัน";if(m.includes("PARTIAL_LEAVE_ACTIVE_OVERLAY_EXISTS"))return"วันที่นี้มีลาบางส่วนที่ Manager อนุมัติไว้แล้ว กรุณาติดต่อ Manager หากต้องการเปลี่ยนช่วงเวลา";return m||"เกิดข้อผิดพลาด";}
-  async function rpc(name,args={}){const {data,error}=await client.rpc(name,args);if(error)throw error;return data;}
+  async function rpc(name,args={}){
+    const token=args.p_session_token;
+    const key=readRpcR3.has(name)?JSON.stringify([name,args]):null;
+    if(key&&readInFlightR3.has(key))return readInFlightR3.get(key);
+    const task=(async()=>{
+      const {data,error}=await client.rpc(name,args);
+      if(token&&token!==session())throw new Error("PORTAL_SESSION_CHANGED");
+      if(error){if(token&&String(error.message||"").includes("PORTAL_SESSION_INVALID")&&token===session()){localStorage.removeItem(SESSION_KEY);showAuth();setAuthTab("login");toast("Session หมดอายุ กรุณาเข้าสู่ระบบใหม่","warning");}throw error;}
+      return data;
+    })();
+    if(key)readInFlightR3.set(key,task);
+    try{return await task;}finally{if(key&&readInFlightR3.get(key)===task)readInFlightR3.delete(key);}
+  }
+  function errorCardR3(message,action){return `<div class="portal-r3-error" role="alert"><strong>โหลดข้อมูลไม่สำเร็จ</strong><span>${esc(message)}</span><button type="button" class="portal-text-btn" data-r3-retry="${action}">ลองใหม่</button></div>`;}
+  function setAuthBusyR3(on){authBusyR3=on;document.querySelectorAll("#portalActivateForm button[type=submit],#portalLoginForm button[type=submit]").forEach(b=>b.disabled=on);}
+  function clearPortalDataR3(){
+    ++scheduleSeqR3;++timeSeqR3; calendar=[];requests=[];notifications=[];timeRowsR3=[];dayoffRows=[];dayoffBalance=null;dayoffSource="";dayoffTarget="";editingRequestId=null;
+    scheduleLoadingR3=false;scheduleErrorR3="";timeStateR3="idle";attendanceLoadErrorV61504="";requestErrorR3="";notificationErrorR3="";
+    lastScheduleSyncV61507=0;selectedCalendarDate="";scheduleMonth=new Date();timeMonthR3=new Date();homeFocusDateV61509="";
+    for(const cache of [rawPunchCacheV61501,attendanceByDateV61503,sameShiftTeamCacheV61509,certificationStateCacheV61509,partialLeaveByDateV61511,readInFlightR3])cache.clear();
+    for(const id of ["portalTodayCard","portalWeekStrip","portalCalendar","portalScheduleSummary","portalCalendarPunchDetail","portalTimeList","portalRequestList","portalNotificationList","portalSameShiftTeamV61509"])if($(id))$(id).replaceChildren();
+    $("portalRequestModal")?.classList.add("hidden");$("portalQuickRequestModalV616AI")?.classList.add("hidden");
+    $("portalNotifBadge")?.classList.add("hidden");
+  }
   function setAuthTab(tab){document.querySelectorAll("[data-auth-tab]").forEach(b=>b.classList.toggle("active",b.dataset.authTab===tab));$("portalActivateForm").classList.toggle("hidden",tab!=="activate");$("portalLoginForm").classList.toggle("hidden",tab!=="login");}
   function deviceLabel(){return `${navigator.platform||"Mobile"} • ${String(navigator.userAgent||"").slice(0,80)}`;}
   async function checkTeam(){if(!teamToken){$("portalTeamName").textContent="เปิดจาก Link/QR ของ Manager เพื่อ Activate ครั้งแรก";return false;}try{const d=await rpc("ta_portal_team_public_v61482",{p_team_token:teamToken});if(d?.valid){$("portalTeamName").textContent=`ทีมของ ${d.manager_display_name||"Manager"}`;return true;}$("portalTeamName").textContent="Link ทีมไม่ถูกต้องหรือถูกเปลี่ยนแล้ว";return false;}catch(e){$("portalTeamName").textContent="ตรวจสอบ Link ไม่สำเร็จ";return false;}}
-  function showAuth(){me=null;$("portalApp").classList.add("hidden");$("portalAuth").classList.remove("hidden");}
-  function showApp(){renderProfile();$("portalAuth").classList.add("hidden");$("portalApp").classList.remove("hidden");navigate("home");}
+  function showAuth(){clearPortalDataR3();me=null;$("portalApp").classList.add("hidden");$("portalAuth").classList.remove("hidden");}
+  function showApp(){renderProfile();$("portalAuth").classList.add("hidden");$("portalApp").classList.remove("hidden");navigate("home",{initial:true});}
   function renderProfile(){const name=me?.full_name||me?.emp_code||"พนักงาน";$("portalEmployeeName").textContent=name;$("portalEmployeeMeta").textContent=[me?.emp_code,me?.position_name,me?.department].filter(Boolean).join(" • ");$("portalAvatar").textContent=String(name).replace(/\s+/g,"").slice(0,2)||"พน";if(!homeFocusDateV61509)homeFocusDateV61509=today();renderHomeDateHeaderV61509();}
-  async function restore(){const t=session();if(!t)return false;try{me=await rpc("ta_portal_me_v61482",{p_session_token:t});showApp();await refreshAll();return true;}catch(e){localStorage.removeItem(SESSION_KEY);showAuth();return false;}}
-  async function activate(e){e.preventDefault();if(!teamToken)return toast("กรุณาเปิดจาก Link/QR ของ Manager","warning");const pin=$("portalNewPin").value,confirm=$("portalConfirmPin").value;if(pin!==confirm)return toast("PIN และยืนยัน PIN ไม่ตรงกัน","error");loading(true,"กำลังเปิดใช้งาน Employee Portal...");try{const r=await rpc("ta_portal_activate_v61482",{p_team_token:teamToken,p_emp_code:$("portalActivateEmp").value.trim(),p_activation_code:$("portalActivationCode").value.trim(),p_new_pin:pin,p_device_label:deviceLabel()});localStorage.setItem(SESSION_KEY,r.session_token);me=r;toast("เปิดใช้งานเรียบร้อย","success");showApp();await refreshAll();}catch(err){toast(friendly(err),"error");}finally{loading(false);}}
-  async function login(e){e.preventDefault();loading(true,"กำลังเข้าสู่ระบบ...");try{const r=await rpc("ta_portal_login_v61482",{p_team_token:null,p_emp_code:$("portalLoginEmp").value.trim(),p_pin:$("portalLoginPin").value.trim(),p_device_label:deviceLabel()});localStorage.setItem(SESSION_KEY,r.session_token);me=r;showApp();await refreshAll();}catch(err){toast(friendly(err),"error");}finally{loading(false);}}
+  async function restore(){const t=session();if(!t)return false;try{me=await rpc("ta_portal_me_v61482",{p_session_token:t});showApp();await refreshAll();return true;}catch(e){if(String(e?.message||"").includes("PORTAL_SESSION_INVALID"))localStorage.removeItem(SESSION_KEY);else toast("ตรวจสอบ Session ไม่สำเร็จ กรุณารีเฟรชหรือลองเข้าสู่ระบบใหม่","warning");showAuth();return false;}}
+  async function activate(e){e.preventDefault();if(authBusyR3)return;if(!teamToken)return toast("กรุณาเปิดจาก Link/QR ของ Manager","warning");const pin=$("portalNewPin").value,confirm=$("portalConfirmPin").value;if(pin!==confirm)return toast("PIN และยืนยัน PIN ไม่ตรงกัน","error");setAuthBusyR3(true);loading(true,"กำลังเปิดใช้งาน Employee Portal...");try{const r=await rpc("ta_portal_activate_v61482",{p_team_token:teamToken,p_emp_code:$("portalActivateEmp").value.trim(),p_activation_code:$("portalActivationCode").value.trim(),p_new_pin:pin,p_device_label:deviceLabel()});localStorage.setItem(SESSION_KEY,r.session_token);me=r;toast("เปิดใช้งานเรียบร้อย","success");showApp();await refreshAll();}catch(err){toast(friendly(err),"error");}finally{setAuthBusyR3(false);loading(false);}}
+  async function login(e){e.preventDefault();if(authBusyR3)return;setAuthBusyR3(true);loading(true,"กำลังเข้าสู่ระบบ...");try{const r=await rpc("ta_portal_login_v61482",{p_team_token:null,p_emp_code:$("portalLoginEmp").value.trim(),p_pin:$("portalLoginPin").value.trim(),p_device_label:deviceLabel()});localStorage.setItem(SESSION_KEY,r.session_token);me=r;showApp();await refreshAll();}catch(err){toast(friendly(err),"error");}finally{setAuthBusyR3(false);loading(false);}}
   async function logout(){const t=session();localStorage.removeItem(SESSION_KEY);try{if(t)await rpc("ta_portal_logout_v61482",{p_session_token:t});}catch(_){}showAuth();setAuthTab("login");}
   function dayMeta(r){
     const day=String(r?.day_type||"").toUpperCase();
     const code=String(r?.effective_shift_code||"").toUpperCase();
     const workFlag=String(r?.is_workday);
 
+    if(!r?.work_date&&!code&&!day)return{label:"ยังไม่มีข้อมูล",tone:"neutral"};
     if(day==="SUSPENSION"||code==="SUSP")return{label:"พักงาน",tone:"suspension"};
     if(day==="LEAVE"||["LV","LEAVE"].includes(code))return{label:"ลา",tone:"leave"};
     if(day==="PUBLIC_HOLIDAY"||code==="HOL")return{label:"นักขัตฤกษ์",tone:"holiday"};
@@ -64,7 +93,7 @@
     return{label:"ปกติ",tone:"normal"};
   }
   function specialLabel(r){const m=String(r?.work_mode_code||"").toUpperCase();return({NORMAL_LATE_CUSTOMER:"กะปกติ + งานลูกค้าช่วงดึก",SPLIT_WAIT_NIGHT:"กะเช้า + รอเข้ากะดึก",HOUR_BASED:"กะนับชั่วโมง"})[m]||"";}
-  function partialLeaveV61511(r={}){return r?.partial_leave_overlay||partialLeaveByDateV61511.get(String(r?.work_date||"").slice(0,10))||null;}
+  function partialLeaveV61511(r={}){if(dayMeta(r).tone==="suspension")return null;if(Object.prototype.hasOwnProperty.call(r,"partial_leave_overlay"))return r.partial_leave_overlay;return partialLeaveByDateV61511.get(String(r?.work_date||"").slice(0,10))||null;}
   function partialLeaveTextV61511(r={}){const o=partialLeaveV61511(r);if(!o)return"";const label=o.leave_type_label||"ลาบางส่วน";const time=`${fmtTime(o.leave_start_time||o.leave_start_at)}–${fmtTime(o.leave_end_time||o.leave_end_at)}`;return `${o.is_stale?"⚠ ":"▤ "}${label} ${time}${o.is_stale?" • รอตรวจสอบกะ":""}`;}
   function row(date){return calendar.find(x=>String(x.work_date).slice(0,10)===String(date).slice(0,10));}
   function renderHomeDateHeaderV61509(){
@@ -102,6 +131,7 @@
     const focus=homeFocusDateV61509||today();
     const r=row(focus),box=$("portalTodayCard");
     renderHomeDateHeaderV61509();
+    if(scheduleErrorR3||scheduleLoadingR3){box.innerHTML=scheduleErrorR3?errorCardR3(scheduleErrorR3,"schedule"):'<div class="portal-empty">กำลังโหลดข้อมูลกะ...</div>';return;}
 
     if(!r){
       box.innerHTML='<div class="portal-empty portal-home-empty-v61509">ยังไม่พบข้อมูลกะของวันที่เลือก</div>';
@@ -150,12 +180,12 @@
         <div>
           <span>เวลาเข้า</span>
           <strong>${esc(fmtTime(inValue))}</strong>
-          <small>${esc(homePunchCaptionV61509(!!inValue,isPast,"in"))}</small>
+          <small>${esc(meta.tone==="suspension"?"วันพักงาน":homePunchCaptionV61509(!!inValue,isPast,"in"))}</small>
         </div>
         <div>
           <span>เวลาออก</span>
           <strong>${esc(fmtTime(outValue))}</strong>
-          <small>${esc(homePunchCaptionV61509(!!outValue,isPast,"out"))}</small>
+          <small>${esc(meta.tone==="suspension"?"วันพักงาน":homePunchCaptionV61509(!!outValue,isPast,"out"))}</small>
         </div>
       </div>
 
@@ -224,8 +254,8 @@
 
     const members=Array.isArray(data.members)?data.members:[];
     const total=Number(data.total_members||members.length||0);
-    const selfWork=String(self.is_workday)!=="false"
-      && !["off","holiday","leave"].includes(dayMeta(self).tone);
+    const selfWork=!!self.work_date&&String(self.is_workday)!=="false"
+      && !["off","holiday","leave","suspension"].includes(dayMeta(self).tone);
 
     if(!selfWork){
       box.innerHTML=`
@@ -289,6 +319,7 @@
       return cached;
     }
 
+    const teamSessionR3=session();
     sameShiftTeamLoadingV61509=true;
     if(key===homeFocusDateV61509)renderSameShiftTeamV61509(null,key);
 
@@ -300,9 +331,11 @@
           p_work_date:key
         }
       );
+      if(teamSessionR3!==session())return null;
       sameShiftTeamCacheV61509.set(key,data||null);
       return data||null;
     }catch(e){
+      if(teamSessionR3!==session())return null;
       console.warn("V6.15.09 same-shift team",e);
       sameShiftTeamCacheV61509.set(
         key,
@@ -316,7 +349,7 @@
       return sameShiftTeamCacheV61509.get(key);
     }finally{
       sameShiftTeamLoadingV61509=false;
-      if(key===homeFocusDateV61509){
+      if(teamSessionR3===session()&&key===homeFocusDateV61509){
         renderSameShiftTeamV61509(
           sameShiftTeamCacheV61509.get(key)||null,
           key
@@ -354,6 +387,7 @@
   }
   function primaryShiftLabel(r={}){
     const m=dayMeta(r),mode=String(r.work_mode_code||"").toUpperCase(),code=String(r.effective_shift_code||"").toUpperCase();
+    if(m.tone==="neutral")return"–";
     if(m.tone==="suspension")return"พักงาน";
     if(m.tone==="leave")return"ลา";
     if(m.tone==="holiday")return"นักขัตฯ";
@@ -363,6 +397,7 @@
   }
   function shiftVisual(r={}){
     const m=dayMeta(r),code=String(r.effective_shift_code||"-"),mode=String(r.work_mode_code||"").toUpperCase(),display=primaryShiftLabel(r);
+    if(m.tone==="neutral")return{icon:"•",display:"–",code,label:"ยังไม่มีข้อมูล",time:"",metaCode:code};
     if(m.tone==="suspension")return{icon:"⏸",display,code,label:"พักงาน",time:"",metaCode:code};
     if(m.tone==="leave")return{icon:"▤",display,code,label:"ลา",time:"",metaCode:code};
     if(m.tone==="holiday")return{icon:"⌂",display,code,label:"นักขัตฯ",time:"",metaCode:code};
@@ -385,6 +420,7 @@
   }
   function renderWeek(){
     const box=$("portalWeekStrip"),days=[];
+    if(scheduleErrorR3||scheduleLoadingR3){box.replaceChildren();return;}
     for(let i=0;i<7;i++){
       const d=addDays(today(),i),r=row(d)||{},v=shiftVisual(r),dt=new Date(`${d}T00:00:00`),second=specialSecondLine(r),partial=partialLeaveTextV61511(r);
       days.push(`<div class="portal-day-chip ${dayMeta(r).tone} ${d===today()?"today":""}"><span>${dt.toLocaleDateString("th-TH",{weekday:"short"})} ${dt.getDate()}</span><strong><i class="portal-shift-icon">${esc(v.icon)}</i>${esc(v.display||v.code)}</strong><small>${esc(v.time||v.label)}</small>${second?`<small class="portal-special-line">${esc(second)}</small>`:""}${partial?`<small class="portal-partial-leave-line-v61511">${esc(partial)}</small>`:""}</div>`);
@@ -420,6 +456,10 @@
   function renderCalendar(){
     const b=monthBounds(scheduleMonth);
     $("portalScheduleMonthTitle").textContent=b.title;
+    if(scheduleErrorR3||scheduleLoadingR3){
+      $("portalCalendar").innerHTML=scheduleErrorR3?errorCardR3(scheduleErrorR3,"schedule"):'<div class="portal-r3-error" role="status">กำลังโหลดปฏิทิน...</div>';
+      $("portalScheduleSummary").replaceChildren();$("portalCalendarPunchDetail").classList.add("hidden");return;
+    }
     let html=["อา.","จ.","อ.","พ.","พฤ.","ศ.","ส."].map(x=>`<div class="portal-cal-head">${x}</div>`).join("");
     const totalCells=Math.ceil((b.first+b.days)/7)*7;
     const firstDate=new Date(`${b.start}T00:00:00`);
@@ -736,7 +776,7 @@
 
   function overallAttendanceMetaV61503(detail,calendarRow){
     const nonwork=dayMeta(calendarRow||{});
-    if(["off","holiday","leave"].includes(nonwork.tone)){
+    if(["off","holiday","leave","suspension"].includes(nonwork.tone)){
       return{label:nonwork.label,tone:nonwork.tone};
     }
     const statuses=[
@@ -752,19 +792,19 @@
   }
 
   function renderTime(){
-    const rows=calendar
-      .filter(r=>String(r.work_date)<=today())
-      .sort((a,b)=>String(b.work_date).localeCompare(String(a.work_date)))
-      .slice(0,31);
+    const rows=[...timeRowsR3].sort((a,b)=>String(b.work_date).localeCompare(String(a.work_date)));
     const box=$("portalTimeList");
-
+    const state=$("portalTimeLoadStateV616AB");
+    if(state){state.querySelector("strong").textContent=({idle:"เลือกเดือนเพื่อโหลดข้อมูล",loading:"กำลังโหลดข้อมูล",error:"โหลดข้อมูลไม่สำเร็จ",ready:"ข้อมูลล่าสุด"})[timeStateR3];}
+    if(timeStateR3!=="ready"){box.innerHTML=timeStateR3==="error"?errorCardR3(attendanceLoadErrorV61504,"time"):'<div class="portal-empty">'+(timeStateR3==="loading"?"กำลังโหลดเวลาทำงาน...":"เลือกเดือนเพื่อดูข้อมูล")+'</div>';return;}
     box.innerHTML=rows.length?rows.map(r=>{
       const key=String(r.work_date).slice(0,10);
+      if(r.r3_missing)return `<article class="portal-time-item portal-att-day"><strong>${esc(fmtDate(key))}</strong><div class="portal-empty">${key>today()?"ยังไม่ถึงวันทำงาน":"ไม่พบข้อมูลกะ"}</div></article>`;
       const detail=attendanceByDateV61503.get(key);
       const v=shiftVisual(r);
       const meta=dayMeta(r);
       const overall=overallAttendanceMetaV61503(detail,r);
-      const nonwork=["off","holiday","leave"].includes(meta.tone);
+      const nonwork=["off","holiday","leave","suspension"].includes(meta.tone);
 
       if(nonwork){
         return `<article class="portal-time-item portal-att-day nonwork ${meta.tone}">
@@ -803,7 +843,7 @@
             <div class="portal-time-title"><i>${esc(v.icon)}</i><div><strong>${esc(fmtDate(r.work_date))}</strong><small>${esc(v.display||v.code)} • ${esc(v.time||meta.label)} • รหัสกะ ${esc(v.code||"-")}</small></div></div>
             <span class="portal-time-status neutral">รอข้อมูล</span>
           </div>
-          <div class="portal-att-loading-row"><span class="portal-mini-spinner"></span>กำลังโหลดผลเวลาทำงาน...</div>
+          <div class="portal-att-loading-row">${key>today()?"ยังไม่ถึงวันทำงาน":"ยังไม่พบผลคำนวณเวลาทำงาน"}</div>
         </article>`;
       }
 
@@ -829,36 +869,21 @@
   }
 
   async function loadAttendanceRangeV61503({force=false}={}){
-    const startDate=addDays(today(),-31);
-    const endDate=today();
-
-    if(!force&&attendanceByDateV61503.size){
-      attendanceLoadErrorV61504="";
-      renderTime();
-      return;
-    }
-
-    attendanceLoadErrorV61504="";
-    renderTime();
-
+    const b=monthBounds(timeMonthR3), token=session();if(!token)return;
+    if(!force&&timeStateR3==="ready")return;
+    const seq=++timeSeqR3;
+    timeStateR3="loading";attendanceLoadErrorV61504="";timeRowsR3=[];attendanceByDateV61503.clear();
+    $("portalTimeMonthV616AC").value=b.start.slice(0,7);renderTime();
     try{
-      const data=await rpc("ta_portal_get_my_attendance_range_v61503",{
-        p_session_token:session(),
-        p_start_date:startDate,
-        p_end_date:endDate
-      });
-      attendanceByDateV61503.clear();
-      (Array.isArray(data)?data:[]).forEach(r=>{
-        const key=String(r?.work_date||"").slice(0,10);
-        if(key)attendanceByDateV61503.set(key,r);
-      });
-      attendanceLoadErrorV61504="";
-      renderTime();
-    }catch(err){
-      console.warn("V6.15.04 attendance detail",err);
-      attendanceLoadErrorV61504=friendly(err);
-      renderTime();
-    }
+      const end=b.end<today()?b.end:today();
+      const [bundle, data]=await Promise.all([fetchScheduleBundleR3([{start:b.start,end:b.end}]),b.start<=end?rpc("ta_portal_get_my_attendance_range_v61503",{p_session_token:token,p_start_date:b.start,p_end_date:end}):Promise.resolve([])]);
+      if(seq!==timeSeqR3||token!==session())return;
+      const byDate=new Map(bundle.rows.map(r=>[String(r.work_date).slice(0,10),r]));
+      for(let d=b.start;d<=b.end;d=addDays(d,1))timeRowsR3.push(byDate.get(d)||{work_date:d,r3_missing:true});
+      if(!Array.isArray(data))throw new Error("รูปแบบผลเวลาทำงานไม่ถูกต้อง");
+      data.forEach(r=>attendanceByDateV61503.set(String(r.work_date).slice(0,10),r));timeStateR3="ready";
+    }catch(e){if(seq!==timeSeqR3||token!==session())return;timeStateR3="error";attendanceLoadErrorV61504=friendly(e);}
+    finally{if(seq===timeSeqR3&&token===session())renderTime();}
   }
 
   function requestStatus(s){const x=String(s||"").toUpperCase();if(["APPROVED","RESOLVED"].includes(x))return["ดำเนินการแล้ว","done"];if(["REJECTED","CANCELLED"].includes(x))return[x==="REJECTED"?"ไม่อนุมัติ":"ยกเลิก","reject"];if(x==="IN_REVIEW")return["กำลังตรวจสอบ","pending"];return["รอดำเนินการ","pending"];}
@@ -924,78 +949,18 @@
   function requestType(r){return({TIME_ISSUE:"รับรองเวลา",SPECIAL_WORK:"งานกะพิเศษ",DAYOFF_SWAP:"วันหยุด",LEAVE_REQUEST:"ลา"})[r.request_type]||r.request_type||"-";}
   function subtype(r){return({MISSING_IN:"รับรองเวลา-เข้า",MISSING_OUT:"รับรองเวลา-ออก",WRONG_TIME:"รับรอง-เต็มวัน",NORMAL_LATE_CUSTOMER:"กะปกติ + งานลูกค้าช่วงดึก",SPLIT_WAIT_NIGHT:"กะเช้า + รอเข้ากะดึก",HOUR_BASED:"กะนับชั่วโมง",SWAP_DAYOFF:"สลับวันหยุด",ADD_DAYOFF:"ขอหยุดเพิ่ม",FULL_DAY:"ลาเต็มวัน",PARTIAL_DAY:"ลาบางส่วน"})[r.request_subtype]||r.request_subtype||"-";}
   function requestDetail(r){const d=r.detail||{};if(r.request_type==="SPECIAL_WORK")return[d.reported_start_time&&d.reported_end_time?`กะ 2 ${fmtTime(d.reported_start_time)}–${fmtTime(d.reported_end_time)}`:"",d.customer_location||""].filter(Boolean).join(" • ");if(r.request_type==="DAYOFF_SWAP"){if(String(r.request_subtype||"").toUpperCase()==="ADD_DAYOFF")return`ขอหยุดเพิ่ม ${fmtDate(r.work_date)}${d.quota_snapshot?` • คงเหลือ ${d.quota_snapshot.balance_days??"-"} วัน`:""}`;return`${fmtDate(r.work_date)} → ${fmtDate(d.target_date)}${d.quota_snapshot?` • โควต้า ${d.quota_snapshot.month_quota_days}/${d.quota_snapshot.used_days}`:""}`;}if(r.request_type==="LEAVE_REQUEST")return`${leaveTypeLabelV61508(d.leave_type_label||d.leave_type)} • ${fmtDate(r.work_date)}${d.end_date&&String(d.end_date)!==String(r.work_date)?` – ${fmtDate(d.end_date)}`:""}${String(r.request_subtype||"").toUpperCase()==="PARTIAL_DAY"&&d.leave_start_time&&d.leave_end_time?` • ${fmtTime(d.leave_start_time)}–${fmtTime(d.leave_end_time)}`:""}`;return"";}
-  function renderRequests(){let rows=requests;if(requestFilter==="PENDING")rows=rows.filter(r=>["PENDING","IN_REVIEW"].includes(String(r.status).toUpperCase()));if(requestFilter==="DONE")rows=rows.filter(r=>["APPROVED","RESOLVED","REJECTED","CANCELLED"].includes(String(r.status).toUpperCase()));const box=$("portalRequestList");box.innerHTML=rows.length?rows.map(r=>{const [sl,sc]=requestStatus(r.status),detail=requestDetail(r),pending=String(r.status).toUpperCase()==="PENDING",typeClass=`type-${String(r.request_type||"generic").toLowerCase()}`,typeIcon=({TIME_ISSUE:"◷",SPECIAL_WORK:"☾",DAYOFF_SWAP:"⇄",LEAVE_REQUEST:"▤"})[r.request_type]||"•";return `<article class="portal-request-item ${typeClass}"><div class="portal-request-head"><div class="portal-request-title-wrap"><i class="portal-request-type-icon">${esc(typeIcon)}</i><div><span class="portal-request-kicker">${esc(requestType(r))}</span><strong>${esc(r.request_no||"คำขอ")}</strong><small>${esc(fmtDate(r.work_date))} • ${esc(subtype(r))}</small></div></div><span class="portal-request-status ${sc}">${esc(sl)}</span></div>${detail?`<p class="portal-request-detail">${esc(detail)}</p>`:""}<p class="portal-request-reason">${esc(r.reason||"-")}</p>${r.decision_note?`<p class="portal-manager-note"><b>Manager:</b> ${esc(r.decision_note)}</p>`:""}${pending?`<div class="portal-request-actions"><button data-edit-request="${esc(r.request_id)}">✎ แก้ไข</button><button class="danger" data-cancel-request="${esc(r.request_id)}">⌫ ยกเลิก</button></div>`:""}</article>`;}).join(""):'<div class="portal-empty portal-empty-card">ยังไม่มีคำขอ / แจ้งข้อมูล</div>';}
-  function renderNotifications(){const box=$("portalNotificationList");box.innerHTML=notifications.length?notifications.map(n=>`<article class="portal-notification-item ${n.is_read?"":"unread"}" data-read-notification="${esc(n.notification_id)}"><div class="portal-notification-head"><strong>${esc(n.title||"แจ้งเตือน")}</strong><span>${esc(fmtDateTime(n.created_at))}</span></div><p>${esc(n.message||"")}</p></article>`).join(""):'<div class="portal-empty">ยังไม่มีแจ้งเตือน</div>';const unread=notifications.filter(n=>!n.is_read).length;$("portalNotifBadge").textContent=unread;$("portalNotifBadge").classList.toggle("hidden",!unread);}
-  async function loadPartialLeaveRangeV61511(range){
-    try{
-      const data=await rpc("ta_portal_get_my_partial_leave_overlays_v61511",{
-        p_session_token:session(),p_start_date:range.start,p_end_date:range.end
-      });
-      return Array.isArray(data)?data:[];
-    }catch(e){
-      const m=String(e?.message||e||"");
-      if(m.includes("ta_portal_get_my_partial_leave_overlays_v61511")||m.includes("PGRST202")){
-        console.warn("V6.15.11 partial leave reader is not installed yet");
-        return[];
-      }
-      throw e;
-    }
-  }
-
-  async function loadSuspensionRangeV616az(range){
-    try{
-      const data=await rpc(
-        "ta_portal_get_my_suspensions_v616az",
-        {
-          p_session_token:session(),
-          p_start_date:range.start,
-          p_end_date:range.end
-        }
-      );
-      return Array.isArray(data)?data:[];
-    }catch(e){
-      const m=String(e?.message||e||"");
-      if(m.includes("ta_portal_get_my_suspensions_v616az")||m.includes("PGRST202")){
-        console.warn("FIX16AZ suspension reader is not installed yet");
-        return[];
-      }
-      throw e;
-    }
-  }
-
-  async function loadCalendar(){
-    const b=monthBounds(scheduleMonth);
-    const homeRange={start:addDays(today(),-31),end:addDays(today(),14)};
-    const monthRange={start:addDays(b.start,-6),end:addDays(b.end,12)};
-
-    // V6.15.02
-    // NEVER merge the Home range with the selected-month range.
-    // Both individual calls are < 63 days, while the union can exceed 63 days
-    // when Manager/User browses the adjacent month (e.g. Aug -> Sep).
-    // That union was the remaining source of PORTAL_DATE_RANGE_MAX_63_DAYS.
-    const ranges=[homeRange,monthRange];
-
+  function renderRequests(){if(requestErrorR3){$("portalRequestList").innerHTML=errorCardR3(requestErrorR3,"requests");return;}let rows=requests;if(requestFilter==="PENDING")rows=rows.filter(r=>["PENDING","IN_REVIEW"].includes(String(r.status).toUpperCase()));if(requestFilter==="DONE")rows=rows.filter(r=>["APPROVED","RESOLVED","REJECTED","CANCELLED"].includes(String(r.status).toUpperCase()));const box=$("portalRequestList");box.innerHTML=rows.length?rows.map(r=>{const [sl,sc]=requestStatus(r.status),detail=requestDetail(r),pending=String(r.status).toUpperCase()==="PENDING",typeClass=`type-${String(r.request_type||"generic").toLowerCase()}`,typeIcon=({TIME_ISSUE:"◷",SPECIAL_WORK:"☾",DAYOFF_SWAP:"⇄",LEAVE_REQUEST:"▤"})[r.request_type]||"•";return `<article class="portal-request-item ${typeClass}"><div class="portal-request-head"><div class="portal-request-title-wrap"><i class="portal-request-type-icon">${esc(typeIcon)}</i><div><span class="portal-request-kicker">${esc(requestType(r))}</span><strong>${esc(r.request_no||"คำขอ")}</strong><small>${esc(fmtDate(r.work_date))} • ${esc(subtype(r))}</small></div></div><span class="portal-request-status ${sc}">${esc(sl)}</span></div>${detail?`<p class="portal-request-detail">${esc(detail)}</p>`:""}<p class="portal-request-reason">${esc(r.reason||"-")}</p>${r.decision_note?`<p class="portal-manager-note"><b>Manager:</b> ${esc(r.decision_note)}</p>`:""}${pending?`<div class="portal-request-actions"><button data-edit-request="${esc(r.request_id)}">✎ แก้ไข</button><button class="danger" data-cancel-request="${esc(r.request_id)}">⌫ ยกเลิก</button></div>`:""}</article>`;}).join(""):'<div class="portal-empty portal-empty-card">ยังไม่มีคำขอ / แจ้งข้อมูล</div>';}
+  function renderNotifications(){const box=$("portalNotificationList");if(notificationErrorR3){box.innerHTML=errorCardR3(notificationErrorR3,"notifications");return;}box.innerHTML=notifications.length?notifications.map(n=>`<article class="portal-notification-item ${n.is_read?"":"unread"}" data-read-notification="${esc(n.notification_id)}"><div class="portal-notification-head"><strong>${esc(n.title||"แจ้งเตือน")}</strong><span>${esc(fmtDateTime(n.created_at))}</span></div><p>${esc(n.message||"")}</p></article>`).join(""):'<div class="portal-empty">ยังไม่มีแจ้งเตือน</div>';const unread=notifications.filter(n=>!n.is_read).length;$("portalNotifBadge").textContent=unread;$("portalNotifBadge").classList.toggle("hidden",!unread);}
+  async function loadPartialLeaveRangeV61511(range){return rpc("ta_portal_get_my_partial_leave_overlays_v61511",{p_session_token:session(),p_start_date:range.start,p_end_date:range.end});}
+  async function loadSuspensionRangeV616az(range){return rpc("ta_portal_get_my_suspensions_v616az",{p_session_token:session(),p_start_date:range.start,p_end_date:range.end});}
+  async function fetchScheduleBundleR3(ranges){
     const [pages,overlayPages,suspensionPagesV616az]=await Promise.all([
-      Promise.all(ranges.map(r=>rpc(
-        "ta_portal_get_my_calendar_v61482",
-        {p_session_token:session(),p_start_date:r.start,p_end_date:r.end}
-      ))),
-      Promise.all(ranges.map(r=>loadPartialLeaveRangeV61511(r))),
-      Promise.all(ranges.map(r=>loadSuspensionRangeV616az(r)))
+      Promise.all(ranges.map(r=>rpc("ta_portal_get_my_calendar_v61482",{p_session_token:session(),p_start_date:r.start,p_end_date:r.end}))),
+      Promise.all(ranges.map(loadPartialLeaveRangeV61511)),Promise.all(ranges.map(loadSuspensionRangeV616az))
     ]);
-
-    partialLeaveByDateV61511.clear();
-    overlayPages.flatMap(x=>Array.isArray(x)?x:[]).forEach(o=>{
-      const key=String(o?.work_date||"").slice(0,10);
-      if(key)partialLeaveByDateV61511.set(key,o);
-    });
-
-    const suspensionByDateV616az=new Map();
-    suspensionPagesV616az.flatMap(x=>Array.isArray(x)?x:[]).forEach(s=>{
-      const key=String(s?.work_date||"").slice(0,10);
-      if(key)suspensionByDateV616az.set(key,s);
-    });
-
+    if([...pages,...overlayPages,...suspensionPagesV616az].some(x=>!Array.isArray(x)))throw new Error("รูปแบบข้อมูลตารางกะ/ลา/พักงานไม่ถูกต้อง");
+    const partialMap=new Map();overlayPages.flat().forEach(o=>{const k=String(o?.work_date||"").slice(0,10);if(k)partialMap.set(k,o);});
+    const suspensionByDateV616az=new Map();suspensionPagesV616az.flat().forEach(o=>{const k=String(o?.work_date||"").slice(0,10);if(k)suspensionByDateV616az.set(k,o);});
     const merged=new Map();
     pages.flatMap(x=>Array.isArray(x)?x:[]).forEach(r=>{
       const key=String(r?.work_date||"").slice(0,10);
@@ -1021,19 +986,29 @@
             }
           : {
               ...r,
-              partial_leave_overlay:partialLeaveByDateV61511.get(key)||null
+              partial_leave_overlay:partialMap.get(key)||null
             }
       );
     });
 
-    calendar=[...merged.values()].sort((a,b)=>String(a.work_date).localeCompare(String(b.work_date)));
-
-    lastScheduleSyncV61507=Date.now();
-    renderToday();
-    renderWeek();
-    renderCalendar();
-    renderTime();
-    updateScheduleSyncLabelV61507();
+    // A suspension row is authoritative even when no base calendar row exists.
+    for(const [key,o] of suspensionByDateV616az){if(!merged.has(key))merged.set(key,{work_date:key,suspension_overlay_v616az:o,day_type:"SUSPENSION",effective_shift_code:"SUSP",shift_name:"พักงาน",is_workday:false,is_night_shift:false,work_mode_code:"SUSPENSION",calculation_status:"SUSPENSION",partial_leave_overlay:null});}
+    return {rows:[...merged.values()].sort((a,b)=>String(a.work_date).localeCompare(String(b.work_date))),partialMap};
+  }
+  async function loadCalendar(){
+    const seq=++scheduleSeqR3,token=session();if(!token)return false;
+    const b=monthBounds(scheduleMonth);
+    const homeRange={start:addDays(today(),-31),end:addDays(today(),14)},monthRange={start:addDays(b.start,-6),end:addDays(b.end,12)};
+    const start=homeRange.start<monthRange.start?homeRange.start:monthRange.start,end=homeRange.end>monthRange.end?homeRange.end:monthRange.end;
+    const ranges=addDays(start,62)>=end?[{start,end}]:[homeRange,monthRange];
+    scheduleLoadingR3=true;scheduleErrorR3="";renderToday();renderWeek();renderCalendar();
+    try{
+      const bundle=await fetchScheduleBundleR3(ranges);
+      if(seq!==scheduleSeqR3||token!==session())return false;
+      calendar=bundle.rows;partialLeaveByDateV61511.clear();for(const [k,v] of bundle.partialMap)partialLeaveByDateV61511.set(k,v);
+      rawPunchCacheV61501.clear();lastScheduleSyncV61507=Date.now();return true;
+    }catch(e){if(seq!==scheduleSeqR3||token!==session())return false;calendar=[];partialLeaveByDateV61511.clear();scheduleErrorR3=friendly(e);lastScheduleSyncV61507=0;return false;}
+    finally{if(seq===scheduleSeqR3&&token===session()){scheduleLoadingR3=false;renderToday();renderWeek();renderCalendar();updateScheduleSyncLabelV61507();}}
   }
   function scheduleViewActiveV61507(){
     return $("portalViewSchedule")?.classList.contains("active");
@@ -1062,13 +1037,14 @@
   async function syncScheduleV61507({force=false,quiet=false}={}){
     if(scheduleSyncingV61507)return;
     if(!force&&Date.now()-lastScheduleSyncV61507<10000)return;
+    if(scheduleLoadingR3)return;
 
     scheduleSyncingV61507=true;
     updateScheduleSyncLabelV61507();
 
     try{
-      await loadCalendar();
-      if(!quiet)toast("อัปเดตตารางกะล่าสุดแล้ว","success");
+      const ok=await loadCalendar();
+      if(ok&&!quiet)toast("อัปเดตตารางกะล่าสุดแล้ว","success");
     }catch(e){
       if(!quiet)toast(friendly(e),"error");
     }finally{
@@ -1077,22 +1053,25 @@
     }
   }
 
-  async function loadRequests(){requests=await rpc("ta_portal_get_my_requests_v61482",{p_session_token:session(),p_start_date:addDays(today(),-180),p_end_date:addDays(today(),180)})||[];renderRequests();}
-  async function loadNotifications(){notifications=await rpc("ta_portal_get_notifications_v61482",{p_session_token:session(),p_limit:100})||[];renderNotifications();}
-  async function refreshAll(){loading(true,"กำลังโหลดข้อมูลของคุณ...");try{attendanceByDateV61503.clear();attendanceLoadErrorV61504="";sameShiftTeamCacheV61509.clear();certificationStateCacheV61509.clear();partialLeaveByDateV61511.clear();if(!homeFocusDateV61509)homeFocusDateV61509=today();await Promise.all([loadCalendar(),loadAttendanceRangeV61503({force:true}),loadRequests(),loadNotifications(),loadSameShiftTeamV61509(homeFocusDateV61509,{force:true})]);}catch(e){if(String(e?.message||"").includes("PORTAL_SESSION_INVALID")){localStorage.removeItem(SESSION_KEY);showAuth();toast("Session หมดอายุ กรุณาเข้าสู่ระบบใหม่","warning");}else toast(friendly(e),"error");}finally{loading(false);renderToday();renderSameShiftTeamV61509(sameShiftTeamCacheV61509.get(homeFocusDateV61509)||null,homeFocusDateV61509);}}
-  function navigate(name){
+  async function loadRequests(){const token=session();if(!token)return;try{const data=await rpc("ta_portal_get_my_requests_v61482",{p_session_token:token,p_start_date:addDays(today(),-180),p_end_date:addDays(today(),180)});if(token!==session())return;requests=data||[];requestErrorR3="";}catch(e){if(token!==session())return;requestErrorR3=friendly(e);}renderRequests();}
+  async function loadNotifications(){const token=session();if(!token)return;try{const data=await rpc("ta_portal_get_notifications_v61482",{p_session_token:token,p_limit:100});if(token!==session())return;notifications=data||[];notificationErrorR3="";}catch(e){if(token!==session())return;notificationErrorR3=friendly(e);}renderNotifications();}
+  async function refreshAll(){
+    if(refreshBusyR3)return;refreshBusyR3=true;loading(true,"กำลังโหลดข้อมูลของคุณ...");const token=session();
+    try{sameShiftTeamCacheV61509.clear();certificationStateCacheV61509.clear();if(!homeFocusDateV61509)homeFocusDateV61509=today();timeStateR3="idle";
+      const jobs=[loadCalendar(),loadRequests(),loadNotifications(),loadSameShiftTeamV61509(homeFocusDateV61509,{force:true})];
+      if($("portalViewTime").classList.contains("active"))jobs.push(loadAttendanceRangeV61503({force:true}));
+      await Promise.allSettled(jobs);
+    }finally{refreshBusyR3=false;loading(false);if(token===session()&&me){renderToday();renderSameShiftTeamV61509(sameShiftTeamCacheV61509.get(homeFocusDateV61509)||null,homeFocusDateV61509);}}
+  }
+  function navigate(name,{initial=false}={}){
     document.querySelectorAll(".portal-view").forEach(v=>v.classList.toggle("active",v.id===`portalView${name.charAt(0).toUpperCase()+name.slice(1)}`));
     document.querySelectorAll("[data-portal-nav]").forEach(b=>b.classList.toggle("active",b.dataset.portalNav===name));
-
-    if(name==="notifications")loadNotifications().catch(()=>{});
-    if(name==="requests")loadRequests().catch(()=>{});
-    if(name==="home"){
-      renderToday();
-      loadSameShiftTeamV61509(
-        homeFocusDateV61509||today()
-      ).catch(()=>{});
-    }
-    if(name==="schedule")syncScheduleV61507({force:true,quiet:true});
+    if(initial)return;
+    if(name==="notifications")loadNotifications();
+    if(name==="requests")loadRequests();
+    if(name==="home"){renderToday();loadSameShiftTeamV61509(homeFocusDateV61509||today()).catch(()=>{});}
+    if(name==="schedule")syncScheduleV61507({force:false,quiet:true});
+    if(name==="time")loadAttendanceRangeV61503({force:true});
   }
   async function loadDayoffPickerV61494(monthDate){
     dayoffPickerMonth=new Date(`${String(monthDate).slice(0,7)}-01T00:00:00`);
@@ -1100,17 +1079,17 @@
     loading(true,"กำลังโหลดวันหยุดและโควต้า...");
     try{
       const [rows,balance]=await Promise.all([
-        rpc("ta_portal_get_my_calendar_v61482",{p_session_token:session(),p_start_date:b.start,p_end_date:b.end}),
+        fetchScheduleBundleR3([{start:b.start,end:b.end}]),
         rpc("ta_portal_get_my_dayoff_balance_v61494",{p_session_token:session(),p_month:b.start})
       ]);
-      dayoffRows=Array.isArray(rows)?rows:[];
+      dayoffRows=rows.rows;
       dayoffBalance=balance||null;
       renderDayoffPickerV61494();
-    }catch(e){toast(friendly(e),"error");}
+    }catch(e){dayoffRows=[];dayoffBalance=null;renderDayoffPickerV61494();toast(friendly(e),"error");}
     finally{loading(false);}
   }
   function dayoffRowV61494(date){return dayoffRows.find(x=>String(x.work_date).slice(0,10)===date);}
-  function dayoffKindV61494(r){if(!r)return"none";if(r.is_public_holiday||String(r.effective_shift_code).toUpperCase()==="HOL")return"ph";if(dayMeta(r).tone==="leave")return"leave";if(dayMeta(r).tone==="off")return"off";return"work";}
+  function dayoffKindV61494(r){if(!r)return"none";if(r.is_public_holiday||String(r.effective_shift_code).toUpperCase()==="HOL")return"ph";if(dayMeta(r).tone==="suspension")return"suspension";if(dayMeta(r).tone==="leave")return"leave";if(dayMeta(r).tone==="off")return"off";return"work";}
   function dayoffRequestModeV61505(){
     return String($("portalRequestSubtype")?.value||"SWAP_DAYOFF").toUpperCase();
   }
@@ -1250,7 +1229,7 @@
             ? (v.time||"วันทำงาน")
             : kind==="ph"
               ? "นักขัตฯ"
-              : kind==="leave"
+              : kind==="suspension"?"พักงาน":kind==="leave"
                 ? "ลา"
                 : "-";
       const sub=isFuture
@@ -1419,6 +1398,7 @@
     const meta=dayMeta(r);
     if(meta.tone==="holiday")return"วันหยุดนักขัตฤกษ์";
     if(meta.tone==="off")return"วันหยุด";
+    if(meta.tone==="suspension")return"วันพักงาน";
     if(meta.tone==="leave")return"วันลา";
     if(String(r.is_workday)==="false")return"วันหยุด";
     return false;
@@ -1647,8 +1627,8 @@
     const dayType=String(r.day_type||"").toUpperCase();
     const shift=String(r.effective_shift_code||"").toUpperCase();
     if(r.is_public_holiday===true||r.is_weekly_off===true||r.is_workday===false)return false;
-    if(["WEEKLY_OFF","PUBLIC_HOLIDAY","HOLIDAY","LEAVE","DAY_OFF","OFF"].includes(dayType))return false;
-    if(["LV","LEAVE","HOL","OFF","OSTD","OS043","OS134","OS135"].includes(shift))return false;
+    if(["WEEKLY_OFF","PUBLIC_HOLIDAY","HOLIDAY","LEAVE","DAY_OFF","OFF","SUSPENSION"].includes(dayType))return false;
+    if(["LV","LEAVE","HOL","OFF","OSTD","OS043","OS134","OS135","SUSP"].includes(shift))return false;
     return true;
   }
 
@@ -1844,6 +1824,7 @@
   async function submitRequest(e){
     e.preventDefault();
     const type=$("portalRequestType").value,workDate=$("portalRequestDate").value;
+    if(dayMeta(row(workDate)||dayoffRowV61494(workDate)).tone==="suspension")return toast("วันที่พักงานไม่สามารถส่งคำขอได้ กรุณาติดต่อ Manager","warning");
     const detail={source:"EMPLOYEE_PORTAL_V61494"};
     const evidence=row(workDate)||dayoffRowV61494(workDate)||null;
     if(type==="TIME_ISSUE"){
@@ -1895,6 +1876,7 @@
         if(!dayoffSource||!detail.target_date)return toast("กรุณาเลือกวันหยุดเดิมและวันที่ต้องการหยุดแทน","warning");
         if(!dayoffFutureOnlyV61506(dayoffSource)||!dayoffFutureOnlyV61506(detail.target_date))return toast("สลับวันหยุดได้เฉพาะวันที่หลังวันปัจจุบัน หากย้อนหลังให้แจ้ง Manager","warning");
         if(!sameMonthV61506(dayoffSource,detail.target_date))return toast("วันหยุดเดิมและวันที่หยุดแทนต้องอยู่ภายในเดือนเดียวกัน","warning");
+        if(dayoffKindV61494(dayoffRowV61494(dayoffSource))!=="off"||dayoffKindV61494(dayoffRowV61494(detail.target_date))!=="work")return toast("ไม่พบวันหยุดเดิมหรือวันทำงานที่ใช้สลับได้ กรุณาตรวจสอบข้อมูลใหม่","warning");
         detail.source_shift_code=dayoffRowV61494(dayoffSource)?.effective_shift_code||null;
         detail.source_replacement_shift_code=dayoffRowV61494(dayoffSource)?.default_shift_code||null;
         detail.target_work_shift_code=dayoffRowV61494(detail.target_date)?.effective_shift_code||null;
@@ -1924,7 +1906,23 @@
   }
   async function cancelRequest(id){if(!confirm("ยืนยันยกเลิกคำขอนี้?"))return;try{await rpc("ta_portal_cancel_request_v61482",{p_session_token:session(),p_request_id:id});toast("ยกเลิกคำขอแล้ว","success");await loadRequests();}catch(e){toast(friendly(e),"error");}}
   async function markRead(id){try{await rpc("ta_portal_mark_notification_read_v61482",{p_session_token:session(),p_notification_id:id});const n=notifications.find(x=>x.notification_id===id);if(n)n.is_read=true;renderNotifications();}catch(_){}}
-  function bind(){document.querySelectorAll("[data-auth-tab]").forEach(b=>b.addEventListener("click",()=>setAuthTab(b.dataset.authTab)));$("portalActivateForm").addEventListener("submit",activate);$("portalLoginForm").addEventListener("submit",login);$("portalLogoutBtn").addEventListener("click",logout);$("portalRefreshBtn").addEventListener("click",refreshAll);document.addEventListener("click",async e=>{const homeDay=e.target.closest("[data-home-day-v61509]");if(homeDay){await setHomeFocusDateV61509(Number(homeDay.dataset.homeDayV61509||0));return;}const n=e.target.closest("[data-portal-nav]");if(n){navigate(n.dataset.portalNav);return;}const q=e.target.closest("[data-request-quick]");if(q){openRequest(q.dataset.requestQuick,today());return;}const cal=e.target.closest("[data-calendar-date]");if(cal){selectedCalendarDate=cal.dataset.calendarDate;renderCalendar();await loadCalendarPunchDetailV61501(selectedCalendarDate);return;}const syncSchedule=e.target.closest("[data-schedule-sync-v61507]");if(syncSchedule){await syncScheduleV61507({force:true});return;}const retryAtt=e.target.closest("[data-retry-attendance-v61504]");if(retryAtt){attendanceByDateV61503.clear();attendanceLoadErrorV61504="";renderTime();await loadAttendanceRangeV61503({force:true});return;}if(e.target.closest("[data-close-request]")){closeRequest();return;}const ed=e.target.closest("[data-edit-request]");if(ed){const req=requests.find(x=>String(x.request_id)===String(ed.dataset.editRequest));if(req)await openRequest(req.request_type,String(req.work_date).slice(0,10),req);return;}const dd=e.target.closest("[data-dayoff-date]");if(dd){selectDayoffDateV61494(dd.dataset.dayoffDate);return;}const dm=e.target.closest("[data-dayoff-month-nav]");if(dm){const delta=Number(dm.dataset.dayoffMonthNav||0);if(dayoffSource&&dayoffRequestModeV61505()==="SWAP_DAYOFF"){toast("วันที่หยุดแทนต้องอยู่ในเดือนเดียวกับวันหยุดเดิม กรุณาเลือกวันหยุดแทนหรือยกเลิกวันเดิมก่อน","info");return;}const candidate=new Date(dayoffPickerMonth.getFullYear(),dayoffPickerMonth.getMonth()+delta,1);if(iso(candidate)<dayoffCurrentMonthStartV61506()){toast("Employee Portal ไม่รองรับการขอย้อนหลัง กรุณาแจ้ง Manager","warning");return;}dayoffPickerMonth=candidate;dayoffSource="";dayoffTarget="";await loadDayoffPickerV61494(iso(dayoffPickerMonth));return;}const c=e.target.closest("[data-cancel-request]");if(c){cancelRequest(c.dataset.cancelRequest);return;}const r=e.target.closest("[data-read-notification]");if(r){markRead(r.dataset.readNotification);return;}});$("portalNewRequestBtn").addEventListener("click",()=>openRequest("TIME_ISSUE",today()));$("portalRequestType").addEventListener("change",async()=>{fillSubtype();if($("portalRequestType").value==="TIME_ISSUE"&&$("portalRequestDate").value){await loadCertificationStateV61509($("portalRequestDate").value,{force:true});renderEvidence();}});$("portalRequestSubtype").addEventListener("change",async()=>{updateLeavePartialFieldsV61493();if($("portalRequestType").value==="DAYOFF_SWAP"){dayoffSource="";dayoffTarget="";$("portalRequestDate").value="";$("portalDayoffTargetV61491").value="";await loadDayoffPickerV61494(iso(dayoffPickerMonth));renderDayoffPickerV61494();}renderEvidence();});$("portalRequestDate").addEventListener("change",async()=>{if($("portalRequestType").value==="LEAVE_REQUEST"){if(!$("portalLeaveEndV61491").value||$("portalRequestSubtype").value==="PARTIAL_DAY")$("portalLeaveEndV61491").value=$("portalRequestDate").value;syncLeavePolicyUIV61508();}if($("portalRequestType").value==="TIME_ISSUE"&&$("portalRequestDate").value){await loadCertificationStateV61509($("portalRequestDate").value,{force:true});}renderEvidence();});$("portalLeaveTypeV61491")?.addEventListener("change",()=>{syncLeavePolicyUIV61508();renderEvidence();});$("portalLeaveEndV61491")?.addEventListener("change",()=>{syncLeavePolicyUIV61508();renderEvidence();});$("portalLeaveStartV61491")?.addEventListener("change",()=>{syncLeavePolicyUIV61508();renderEvidence();});$("portalLeaveEndTimeV61491")?.addEventListener("change",()=>{syncLeavePolicyUIV61508();renderEvidence();});$("portalDayoffTargetV61491")?.addEventListener("change",renderEvidence);$("portalRequestForm").addEventListener("submit",submitRequest);document.querySelectorAll("[data-request-filter]").forEach(b=>b.addEventListener("click",()=>{requestFilter=b.dataset.requestFilter;document.querySelectorAll("[data-request-filter]").forEach(x=>x.classList.toggle("active",x===b));renderRequests();}));$("portalPrevMonth").addEventListener("click",async()=>{selectedCalendarDate="";$("portalCalendarPunchDetail")?.classList.add("hidden");scheduleMonth=new Date(scheduleMonth.getFullYear(),scheduleMonth.getMonth()-1,1);await loadCalendar();});$("portalNextMonth").addEventListener("click",async()=>{selectedCalendarDate="";$("portalCalendarPunchDetail")?.classList.add("hidden");scheduleMonth=new Date(scheduleMonth.getFullYear(),scheduleMonth.getMonth()+1,1);await loadCalendar();});$("portalThisMonth").addEventListener("click",async()=>{selectedCalendarDate="";$("portalCalendarPunchDetail")?.classList.add("hidden");scheduleMonth=new Date();await loadCalendar();});}
+  function bind(){document.querySelectorAll("[data-auth-tab]").forEach(b=>b.addEventListener("click",()=>setAuthTab(b.dataset.authTab)));$("portalActivateForm").addEventListener("submit",activate);$("portalLoginForm").addEventListener("submit",login);$("portalLogoutBtn").addEventListener("click",logout);$("portalRefreshBtn").addEventListener("click",refreshAll);document.addEventListener("click",async e=>{const homeDay=e.target.closest("[data-home-day-v61509]");if(homeDay){await setHomeFocusDateV61509(Number(homeDay.dataset.homeDayV61509||0));return;}const n=e.target.closest("[data-portal-nav]");if(n){navigate(n.dataset.portalNav);return;}const q=e.target.closest("[data-request-quick]");if(q){openRequest(q.dataset.requestQuick,today());return;}const cal=e.target.closest("[data-calendar-date]");if(cal){selectedCalendarDate=cal.dataset.calendarDate;renderCalendar();await loadCalendarPunchDetailV61501(selectedCalendarDate);return;}const syncSchedule=e.target.closest("[data-schedule-sync-v61507]");if(syncSchedule){await syncScheduleV61507({force:true});return;}const retryAtt=e.target.closest("[data-retry-attendance-v61504]");if(retryAtt){attendanceByDateV61503.clear();attendanceLoadErrorV61504="";renderTime();await loadAttendanceRangeV61503({force:true});return;}if(e.target.closest("[data-close-request]")){closeRequest();return;}const ed=e.target.closest("[data-edit-request]");if(ed){const req=requests.find(x=>String(x.request_id)===String(ed.dataset.editRequest));if(req)await openRequest(req.request_type,String(req.work_date).slice(0,10),req);return;}const dd=e.target.closest("[data-dayoff-date]");if(dd){selectDayoffDateV61494(dd.dataset.dayoffDate);return;}const dm=e.target.closest("[data-dayoff-month-nav]");if(dm){const delta=Number(dm.dataset.dayoffMonthNav||0);if(dayoffSource&&dayoffRequestModeV61505()==="SWAP_DAYOFF"){toast("วันที่หยุดแทนต้องอยู่ในเดือนเดียวกับวันหยุดเดิม กรุณาเลือกวันหยุดแทนหรือยกเลิกวันเดิมก่อน","info");return;}const candidate=new Date(dayoffPickerMonth.getFullYear(),dayoffPickerMonth.getMonth()+delta,1);if(iso(candidate)<dayoffCurrentMonthStartV61506()){toast("Employee Portal ไม่รองรับการขอย้อนหลัง กรุณาแจ้ง Manager","warning");return;}dayoffPickerMonth=candidate;dayoffSource="";dayoffTarget="";await loadDayoffPickerV61494(iso(dayoffPickerMonth));return;}const c=e.target.closest("[data-cancel-request]");if(c){cancelRequest(c.dataset.cancelRequest);return;}const r=e.target.closest("[data-read-notification]");if(r){markRead(r.dataset.readNotification);return;}});$("portalNewRequestBtn").addEventListener("click",()=>openRequest("TIME_ISSUE",today()));$("portalRequestType").addEventListener("change",async()=>{fillSubtype();if($("portalRequestType").value==="TIME_ISSUE"&&$("portalRequestDate").value){await loadCertificationStateV61509($("portalRequestDate").value,{force:true});renderEvidence();}});$("portalRequestSubtype").addEventListener("change",async()=>{updateLeavePartialFieldsV61493();if($("portalRequestType").value==="DAYOFF_SWAP"){dayoffSource="";dayoffTarget="";$("portalRequestDate").value="";$("portalDayoffTargetV61491").value="";await loadDayoffPickerV61494(iso(dayoffPickerMonth));renderDayoffPickerV61494();}renderEvidence();});$("portalRequestDate").addEventListener("change",async()=>{if($("portalRequestType").value==="LEAVE_REQUEST"){if(!$("portalLeaveEndV61491").value||$("portalRequestSubtype").value==="PARTIAL_DAY")$("portalLeaveEndV61491").value=$("portalRequestDate").value;syncLeavePolicyUIV61508();}if($("portalRequestType").value==="TIME_ISSUE"&&$("portalRequestDate").value){await loadCertificationStateV61509($("portalRequestDate").value,{force:true});}renderEvidence();});$("portalLeaveTypeV61491")?.addEventListener("change",()=>{syncLeavePolicyUIV61508();renderEvidence();});$("portalLeaveEndV61491")?.addEventListener("change",()=>{syncLeavePolicyUIV61508();renderEvidence();});$("portalLeaveStartV61491")?.addEventListener("change",()=>{syncLeavePolicyUIV61508();renderEvidence();});$("portalLeaveEndTimeV61491")?.addEventListener("change",()=>{syncLeavePolicyUIV61508();renderEvidence();});$("portalDayoffTargetV61491")?.addEventListener("change",renderEvidence);$("portalRequestForm").addEventListener("submit",async e=>{e.preventDefault();if(submitRequest.r3Busy)return;submitRequest.r3Busy=true;try{await submitRequest(e);}finally{submitRequest.r3Busy=false;}});document.querySelectorAll("[data-request-filter]").forEach(b=>b.addEventListener("click",()=>{requestFilter=b.dataset.requestFilter;document.querySelectorAll("[data-request-filter]").forEach(x=>x.classList.toggle("active",x===b));renderRequests();}));$("portalPrevMonth").addEventListener("click",async()=>{selectedCalendarDate="";$("portalCalendarPunchDetail")?.classList.add("hidden");scheduleMonth=new Date(scheduleMonth.getFullYear(),scheduleMonth.getMonth()-1,1);await loadCalendar();});$("portalNextMonth").addEventListener("click",async()=>{selectedCalendarDate="";$("portalCalendarPunchDetail")?.classList.add("hidden");scheduleMonth=new Date(scheduleMonth.getFullYear(),scheduleMonth.getMonth()+1,1);await loadCalendar();});$("portalThisMonth").addEventListener("click",async()=>{selectedCalendarDate="";$("portalCalendarPunchDetail")?.classList.add("hidden");scheduleMonth=new Date();await loadCalendar();});}
+  function bindExtraR3(){
+    const setMonth=(d)=>{timeMonthR3=d;loadAttendanceRangeV61503({force:true});};
+    $("portalTimePrevMonthV616AC")?.addEventListener("click",()=>setMonth(new Date(timeMonthR3.getFullYear(),timeMonthR3.getMonth()-1,1)));
+    $("portalTimeNextMonthV616AC")?.addEventListener("click",()=>setMonth(new Date(timeMonthR3.getFullYear(),timeMonthR3.getMonth()+1,1)));
+    $("portalTimeThisMonthV616AC")?.addEventListener("click",()=>setMonth(new Date()));
+    $("portalTimeMonthV616AC")?.addEventListener("change",e=>{if(/^\d{4}-\d{2}$/.test(e.target.value))setMonth(new Date(e.target.value+"-01T00:00:00"));});
+    $("portalTimeRefreshV616AB")?.addEventListener("click",()=>loadAttendanceRangeV61503({force:true}));
+    const themeIds=["portalThemeBtnAuthV616AH","portalThemeBtnV616AH"];
+    function applyTheme(dark){document.body.classList.toggle("theme-dark",dark);try{localStorage.setItem("ta_employee_portal_theme_v616ah",dark?"dark":"light");}catch(_){}document.querySelector('meta[name="theme-color"]')?.setAttribute("content",dark?"#0F283D":"#123A5A");themeIds.forEach(id=>$(id)?.setAttribute("aria-pressed",String(dark)));}
+    themeIds.forEach(id=>$(id)?.addEventListener("click",()=>applyTheme(!document.body.classList.contains("theme-dark"))));applyTheme(document.body.classList.contains("theme-dark"));
+    const modal=$("portalQuickRequestModalV616AI");$("portalQuickRequestLauncherV616AI")?.addEventListener("click",()=>modal?.classList.remove("hidden"));
+    modal?.addEventListener("click",e=>{if(e.target===modal||e.target.closest("[data-close-quick-request-v616ai],[data-request-quick]"))modal.classList.add("hidden");});
+    document.addEventListener("keydown",e=>{if(e.key==="Escape")modal?.classList.add("hidden");});
+    document.addEventListener("click",e=>{const action=e.target.closest("[data-r3-retry]")?.dataset.r3Retry;if(action==="schedule")loadCalendar();if(action==="time")loadAttendanceRangeV61503({force:true});if(action==="requests")loadRequests();if(action==="notifications")loadNotifications();});
+    const live=$("portalLiveSyncV61513");if(live){live.querySelector("b").textContent="Sync";live.title="อัปเดตเมื่อเปิดหน้า หรือกดรีเฟรช ไม่ใช่สถานะประมวลผล Worker";}
+  }
   function bindScheduleAutoRefreshV61507(){
     window.addEventListener("focus",()=>{
       if(scheduleViewActiveV61507()){
@@ -1946,12 +1944,13 @@
     const c=config();
     client=window.supabase.createClient(c.url,c.key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
     bind();
+    bindExtraR3();
     bindScheduleAutoRefreshV61507();
     await checkTeam();
     if(!(await restore())){showAuth();setAuthTab(teamToken?"activate":"login");}
     if("serviceWorker" in navigator){
       try{
-        const reg=await navigator.serviceWorker.register("./portal-sw.js?v=6.15.11a",{updateViaCache:"none"});
+        const reg=await navigator.serviceWorker.register("./portal-sw.js?v=6.15.29-portal-r3-20261130",{updateViaCache:"none"});
         await reg.update();
       }catch(_){}
     }

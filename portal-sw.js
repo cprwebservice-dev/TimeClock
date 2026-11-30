@@ -1,40 +1,9 @@
-const CACHE='timeattendance-portal-v61529-fix16cp';
-const SHELL=[
-  './portal.html',
-  './portal.css?v=6.15.29-fix16cp-employee-id-guideline-20261005',
-  './portal.js?v=6.15.29-fix16cp-employee-id-guideline-20261005',
-  './favicon.svg'
-];
-
-self.addEventListener('install',e=>{
-  e.waitUntil(
-    caches.open(CACHE)
-      .then(c=>c.addAll(SHELL))
-      .catch(()=>{})
-      .then(()=>self.skipWaiting())
-  );
-});
-self.addEventListener('activate',e=>{
-  e.waitUntil(
-    caches.keys()
-      .then(keys=>Promise.all(
-        keys.filter(k=>k!==CACHE&&k.startsWith('timeattendance-portal-'))
-          .map(k=>caches.delete(k))
-      ))
-      .then(()=>self.clients.claim())
-  );
-});
+const CACHE='timeattendance-portal-r3-20261130';
+const SHELL=['./portal.html','./portal.css?v=6.15.29-portal-r3-20261130','./portal.js?v=6.15.29-portal-r3-20261130','./favicon.svg','./portal-manifest.webmanifest'];
+const allowed=new Set(SHELL.map(x=>new URL(x,self.location.href).href));
+self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));
+self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE&&k.startsWith('timeattendance-portal-')).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{
-  if(e.request.method!=='GET')return;
-  const u=new URL(e.request.url);
-  if(u.origin!==location.origin)return;
-  e.respondWith(
-    fetch(e.request)
-      .then(r=>{
-        const copy=r.clone();
-        caches.open(CACHE).then(c=>c.put(e.request,copy)).catch(()=>{});
-        return r;
-      })
-      .catch(()=>caches.match(e.request))
-  );
+  if(e.request.method!=='GET'||!allowed.has(e.request.url))return;
+  e.respondWith(fetch(e.request,{cache:'no-cache'}).then(async r=>{if(r.ok){const c=await caches.open(CACHE);await c.put(e.request,r.clone()).catch(()=>{});}return r;}).catch(async()=>{const cached=await caches.match(e.request,{cacheName:CACHE});return cached||Response.error();}));
 });

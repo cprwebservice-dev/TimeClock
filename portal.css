@@ -6196,3 +6196,6 @@ body.theme-dark{
   --blue2:#5CA5D4;
   --orange:#F1A15B;
 }
+
+/* PORTAL R3: explicit failure state, no unverified calendar rows */
+.portal-r3-error{grid-column:1/-1;display:flex;flex-direction:column;align-items:center;gap:8px;padding:16px;text-align:center;border:1px solid #d3a35d;border-radius:14px;background:rgba(207,151,70,.09);overflow-wrap:anywhere}.portal-r3-error span{font-size:.83rem}.portal-r3-error button{min-height:36px}.portal-cal-day.neutral,.portal-day-chip.neutral{opacity:.7}.portal-auth-form button:disabled{opacity:.55;cursor:wait}
