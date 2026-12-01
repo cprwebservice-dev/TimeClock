@@ -45992,6 +45992,7 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
 
   const PAGE = "admin-texttime-monitor";
   const RPC_MONITOR = "ta_get_texttime_monitor_v616gm06e";
+  const RPC_COVERAGE = "ta_get_texttime_batch_coverage_m02f";
   const RPC_PAUSE = "ta_pause_texttime_automation_v616gm06e";
   const REFRESH_MS = 30000;
 
@@ -46015,6 +46016,8 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
   let requestLimit = 0;
   let mountRetry = null;
   let mountAttempts = 0;
+  let coverageRequest = 0;
+  let coverageBusy = false;
 
   function authorizedKey() {
     const st = app()?.state;
@@ -46087,7 +46090,7 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
       RESOLVING:"กำลัง Resolve",
       WAITING_ATTENDANCE:"รอ Attendance",
       RESOLVED_ONLY:"Resolved only",
-      COMPLETED:"Complete",
+      COMPLETED:"Worker complete",
       FAILED:"Failed",
       SHADOW_READY:"พร้อม",
       RECEIVED:"Received",
@@ -46284,7 +46287,7 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
           <div class="ttm-panel-body">
             <div class="ttm-mini-list" id="ttmSystemList"></div>
             <div class="ttm-pause-note">Pause หยุดการประมวลผลรอบถัดไปเท่านั้น ไม่ย้อนกลับข้อมูลที่ Apply ไปแล้ว</div>
-            <div class="ttm-live-note">Production target: Batch รายวันควร Completed ภายใน 2 ชม. • Gmail Trigger อยู่ที่ Apps Script • Monitor refresh ทุก 30 วินาที</div>
+            <div class="ttm-live-note">Production target: Worker รายวันควรจบภายใน 2 ชม. (ไม่ใช่ผลยืนยันข้อมูลครบ) • Gmail Trigger อยู่ที่ Apps Script • Monitor refresh ทุก 30 วินาที</div>
           </div>
         </div>
       </div>
@@ -46295,11 +46298,14 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
       </div>
 
       <div class="ttm-panel" style="margin-top:14px">
-        <div class="ttm-panel-head"><div><h3>Batch ล่าสุด</h3><p>แสดงสูงสุด 30 รายการล่าสุด • Batch ID แสดงแบบย่อ</p></div><span id="ttmBatchCount">${pill("neutral","0 batch")}</span></div>
+        <div class="ttm-panel-head"><div><h3>Batch ล่าสุด</h3><p>แสดงสูงสุด 30 รายการล่าสุด • Worker COMPLETED ไม่ใช่การยืนยันว่าข้อมูลครบ</p></div><span id="ttmBatchCount">${pill("neutral","0 batch")}</span></div>
+        <div class="ttm-panel-body" id="ttmCoveragePanelM02F" aria-live="polite">
+          <div class="ttm-alert info">กด “ตรวจความครบถ้วน” ใน Batch ที่ต้องการ • ตรวจเฉพาะเมื่อกด ไม่เพิ่มการโหลดอัตโนมัติ</div>
+        </div>
         <div class="ttm-table-wrap">
           <table class="ttm-table">
             <thead><tr>
-              <th>รับไฟล์</th><th>File / Batch</th><th>Records</th><th>Import</th><th>Resolver</th><th>Apply</th><th>Attendance</th><th>Final</th><th>เวลาใน Pipeline</th>
+              <th>รับไฟล์</th><th>File / Batch</th><th>Records</th><th>Import</th><th>Resolver</th><th>Apply</th><th>Attendance</th><th>Worker status / Coverage</th><th>เวลาใน Pipeline</th>
             </tr></thead>
             <tbody id="ttmBatchBody"><tr><td colspan="9" class="ttm-empty">กำลังโหลด...</td></tr></tbody>
           </table>
@@ -46310,6 +46316,10 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
 
     $("ttmRefreshBtn")?.addEventListener("click", () => loadMonitor());
     $("ttmPauseBtn")?.addEventListener("click", pauseAutomation);
+    $("ttmBatchBody")?.addEventListener("click", event => {
+      const button = event.target?.closest?.("button[data-ttm-coverage-batch]");
+      if (button) loadBatchCoverageM02F(button.dataset.ttmCoverageBatch);
+    });
   }
 
   // FIX16-TTM-NAV-R1: structural mount only; no RPC during auth bootstrap.
@@ -46339,6 +46349,62 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
     const { data, error } = await c.rpc(name,args);
     if (error) throw error;
     return data;
+  }
+
+
+  // M02G: one explicit, read-only HR coverage request; no polling.
+  const coverageBucketLabelsM02F = {
+    TIME_LOG_MINUTE_MATCH_ANY_MODE:"พบเวลาใน Time Logs ภายในนาทีเดียวกัน (ไม่ยืนยันทิศทาง)",
+    SHADOW_ENDPOINT_NO_MINUTE_LOG:"ขอบเวลาใน Shadow ที่ไม่พบ Time Logs",
+    CLUSTER_MEMBER_NOT_ENDPOINT_REVIEW:"อยู่ใน Cluster แต่ไม่ใช่ขอบเวลา / รอตรวจสอบ"
+  };
+  function coverageMarkupM02F(d) {
+    const rows = Array.isArray(d?.raw_partition) ? d.raw_partition : [];
+    const total = Number(d?.raw?.valid_rows);
+    const sum = rows.reduce((n,r)=>n+Number(r.raw_rows),0);
+    const valid = Number.isSafeInteger(total) && total >= 0 &&
+      rows.every(r=>Number.isSafeInteger(Number(r.raw_rows)) && Number(r.raw_rows)>=0) &&
+      sum===total && d.raw_partition_matches===true && d.segment_partition_matches===true;
+    const matched = rows.filter(r=>r.bucket==="TIME_LOG_MINUTE_MATCH_ANY_MODE").reduce((n,r)=>n+Number(r.raw_rows),0);
+    const percent = valid && total>0 ? (matched/total*100).toFixed(2)+"%" : "-";
+    const status = String(d.coverage_status || "UNKNOWN_BATCH");
+    const statusMap = {COMPLETED_WITH_REVIEW:"Worker จบแล้ว / ยังต้องตรวจสอบ", FAILED:"ประมวลผลผิดพลาด", PROCESSING_OR_DEFERRED:"กำลังประมวลผล / รอเงื่อนไข", UNKNOWN_BATCH:"ไม่พบสถานะ Worker", COVERAGE_PROOF_REQUIRES_VALIDATION:"ยังต้องยืนยันผล"};
+    return `<div class="ttm-mini-list">
+      <div class="ttm-mini-row"><span>Batch ที่ตรวจ / เวลา ณ จุดตรวจ</span><strong>${esc(shortId(d.batch_id))} • ${esc(dateTime(d.checked_at))}</strong></div>
+      <div class="ttm-mini-row"><span>สถานะ Worker</span><strong>${esc(d.worker_status || "-")}</strong></div>
+      <div class="ttm-mini-row"><span>ความครบถ้วน</span><strong>${pill(valid ? "PROCESSING" : "FAIL", valid ? (statusMap[status] || status) : "ผลรวมไม่ตรง / ตรวจสอบอีกครั้ง")}</strong></div>
+      <div class="ttm-mini-row"><span>Raw ที่ผ่านการตรวจ</span><strong>${valid ? num(total) : "-"}</strong></div>
+      <div class="ttm-mini-row"><span>พบเวลาใน Time Logs (ระดับนาที)</span><strong>${valid ? num(matched)+" / "+num(total)+" ("+percent+")" : "-"}</strong></div>
+      ${rows.map(r=>`<div class="ttm-mini-row"><span>${esc(coverageBucketLabelsM02F[r.bucket] || r.bucket || "รอตรวจสอบ")}</span><strong>${num(r.raw_rows)}</strong></div>`).join("")}
+      <div class="ttm-mini-row"><span>ยืนยันข้อมูล Attendance ครบถ้วน</span><strong>${d.completion_proven===true?"ยืนยันแล้ว":"ยังไม่ยืนยัน"}</strong></div>
+    </div><div class="ttm-live-note">ผลตรวจ ณ เวลาที่กด ไม่ใช่ข้อมูล Live • จำนวน Raw ไม่ใช่จำนวนพนักงานหรือจำนวนคู่ IN/OUT • รายการที่ไม่พบเวลาไม่ได้หมายความว่าต้อง Import ทั้งหมด • ผลนี้ไม่เปลี่ยนสถานะ Worker</div>`;
+  }
+  async function loadBatchCoverageM02F(batchId) {
+    const key = authorizedKey();
+    const id = String(batchId || "");
+    const panel = $("ttmCoveragePanelM02F");
+    if (!key || !monitorActive() || !panel || coverageBusy ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return;
+    const request = ++coverageRequest;
+    const startedGeneration = generation;
+    const stillAuthorized = () => request===coverageRequest && startedGeneration===generation && authorizedKey()===key;
+    coverageBusy = true;
+    panel.innerHTML = `<div class="ttm-alert info">กำลังตรวจ Batch ${esc(shortId(id))} ...</div>`;
+    try {
+      const data = await rpc(RPC_COVERAGE,{p_batch_id:id});
+      if (!stillAuthorized() || !monitorActive()) return;
+      const d = Array.isArray(data) ? data[0] : data;
+      if (d?.version!=="M02F" || String(d.batch_id).toLowerCase()!==id.toLowerCase()) throw new Error("Coverage response ไม่ตรงกับ Batch ที่เลือก");
+      panel.innerHTML = coverageMarkupM02F(d);
+    } catch (error) {
+      if (!stillAuthorized() || !monitorActive()) return;
+      panel.innerHTML = `<div class="ttm-alert error">ตรวจความครบถ้วนไม่สำเร็จ: ${esc(error?.message || String(error))} • กดตรวจอีกครั้ง</div>`;
+    } finally {
+      if (stillAuthorized()) {
+        coverageBusy = false;
+        if (!monitorActive()) panel.innerHTML = '<div class="ttm-alert info">กดตรวจความครบถ้วนใน Batch ที่ต้องการ</div>';
+      }
+    }
   }
 
   function choosePipelineBatch(data) {
@@ -46381,7 +46447,7 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
         {label:"Resolved", done:resolved, active:importReady && !resolved},
         {label:"Applied", skipped:true, note:"ไม่ได้ผ่าน Automation"},
         {label:"Attendance", skipped:true, note:"ไม่มี Auto Apply"},
-        {label:"Completed", skipped:true, note:"Historical batch"}
+        {label:"Worker complete", skipped:true, note:"Historical batch"}
       ];
     }
     return [
@@ -46391,7 +46457,7 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
       {label:"Resolved", done:resolved, active:hasAutomationQueue && !resolved},
       {label:"Applied", done:applied, active:resolved && !applied},
       {label:"Attendance", done:applied && !attendancePending, active:applied && attendancePending},
-      {label:"Completed", done:completed, active:applied && !completed && !failed, error:failed}
+      {label:"Worker complete", done:completed, active:applied && !completed && !failed, error:failed}
     ];
   }
 
@@ -46565,7 +46631,7 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
   function attendanceText(row,data) {
     const q = String(row.queue_status || "").toUpperCase();
     if (q === "WAITING_ATTENDANCE") return pill("WAITING_ATTENDANCE","Processing");
-    if (q === "COMPLETED") return pill("COMPLETED","Complete");
+    if (q === "COMPLETED") return pill("COMPLETED","Worker complete");
     if (row.last_apply_lane && Number(data?.attendance?.pending || 0) === 0) return pill("COMPLETED","Queue clear");
     if (row.last_apply_lane) return pill("ATTENDANCE","Pending");
     return pill("neutral","-");
@@ -46602,7 +46668,9 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
         <td>${pill(row.gm04t_status || row.gm04h_status || "neutral",resolverText(row))}</td>
         <td>${applyText}</td>
         <td>${attendanceText(row,data)}</td>
-        <td>${pill(finalState,finalState || "-")}${row.attempt_count ? `<span class="ttm-cell-sub">attempt ${num(row.attempt_count)}</span>` : ""}</td>
+        <td>${pill(finalState,finalState === "COMPLETED" ? "Worker complete" : finalState || "-")}${row.attempt_count ? `<span class="ttm-cell-sub">attempt ${num(row.attempt_count)}</span>` : ""}
+          ${row.batch_id ? `<button type="button" class="btn btn-light" style="margin-top:6px;font-size:11px" data-ttm-coverage-batch="${esc(row.batch_id)}">ตรวจความครบถ้วน</button>` : ""}
+        </td>
         <td>${esc(duration(row.latency_seconds))}${slaText}</td>
       </tr>`;
     }).join("");
@@ -46787,6 +46855,8 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
 
   function clearSessionUI() {
     generation++;
+    coverageRequest++;
+    coverageBusy = false;
     loading = false;
     requestLimit = 0;
     pendingFull = false;
