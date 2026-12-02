@@ -41271,3 +41271,14 @@ body:is(.dark,.theme-dark,.dark-mode) .btn-primary{
   background:linear-gradient(135deg,#438DBE,#326E9A);
   box-shadow:none;
 }
+
+/* Team minimum 1 / multi-unit operational profile */
+.op-org-multi-min1 {width:100%; min-width:0; position:relative; font-size:inherit;}
+.op-org-multi-min1 summary {display:block; cursor:pointer; padding:11px 12px; border:1px solid var(--border,#cbd5e1); border-radius:10px; background:transparent; color:inherit; overflow-wrap:anywhere;}
+.op-org-multi-min1 summary::after {content:'▾'; float:right; margin-left:8px;}
+.op-org-multi-min1[open] summary::after {content:'▴';}
+.op-org-options-min1 {display:grid; gap:8px; margin-top:6px; padding:8px; border:1px solid var(--border,#cbd5e1); border-radius:10px;}
+.op-org-list-min1 {max-height:180px; overflow:auto; display:grid; gap:4px;}
+.op-org-option-min1 {display:flex!important; align-items:center; gap:8px; cursor:pointer; padding:6px 4px; color:inherit!important; font-weight:400!important; overflow-wrap:anywhere;}
+.op-org-option-min1 input {width:16px; height:16px; flex:none; accent-color:#2563eb;}
+.team-transfer-row-v61528f1:has(input:disabled) {opacity:.65; cursor:not-allowed;}

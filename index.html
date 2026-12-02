@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet"/>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin/>
-<link href="./app.css?v=6.15.29-fix16gl11-modern-azure-20261020" rel="stylesheet"/>
+<link href="./app.css?v=6.16-team-min1-multiunit-20261202" rel="stylesheet"/>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
@@ -1912,7 +1912,7 @@
 
   <div class="team-workspace-kpis-v61528 section-gap">
     <button type="button" data-team-kpi-action-v61528="UNCLASSIFIED"><span>รอกำหนดรูปแบบ</span><strong id="teamKpiUnclassifiedV61528">0</strong><small>คน</small></button>
-    <button type="button" data-team-kpi-action-v61528="CAR"><span>รถยนต์ยังไม่มีทีม</span><strong id="teamKpiCarMissingV61528">0</strong><small>คน · ทีมละ 3–5</small></button>
+    <button type="button" data-team-kpi-action-v61528="CAR"><span>รถยนต์ยังไม่มีทีม</span><strong id="teamKpiCarMissingV61528">0</strong><small>คน · ทีมละ 1–5</small></button>
     <button type="button" data-team-kpi-action-v61528="SUPPORT"><span>สนับสนุนยังไม่มีทีม</span><strong id="teamKpiSupportMissingV61528">0</strong><small>คน · ต้องมีทีม</small></button>
     <button type="button" data-team-kpi-action-v61528="ACTIVE"><span>ทีมพร้อมใช้งาน</span><strong id="teamKpiActiveTeamsV61528">0</strong><small>ทีม</small></button>
     <button type="button" data-team-kpi-action-v61528="MOTORCYCLE"><span>มอเตอร์ไซค์ยังไม่มีทีม</span><strong id="teamKpiMotorcycleOptionalV61528">0</strong><small>คน · ขั้นต่ำ 1</small></button>
@@ -1930,7 +1930,7 @@
     <section class="panel team-operational-cards-panel-v61528">
       <div class="panel-header"><div><h3>รูปแบบการปฏิบัติงาน</h3><p>Manager กำหนดประเภทงานให้พนักงานก่อนจัด Team และตารางกะ</p></div><div class="team-operational-head-actions-v616az"><button class="btn btn-light" id="teamOperationalEffectiveFixOpenV616AZ">แก้วันที่มีผล</button><button class="btn btn-primary" id="teamOperationalProfileOpenV61527">กำหนดรูปแบบพนักงาน</button></div></div>
       <div class="panel-body team-operational-type-cards-v61528">
-        <article class="car"><div class="team-type-icon-v61528">🚗</div><div><h4>รถยนต์</h4><p>งานภาคสนามด้วยรถยนต์</p><strong>ต้องอยู่ทีม · 3–5 คน/ทีม</strong></div></article>
+        <article class="car"><div class="team-type-icon-v61528">🚗</div><div><h4>รถยนต์</h4><p>งานภาคสนามด้วยรถยนต์</p><strong>ต้องอยู่ทีม · 1–5 คน/ทีม</strong></div></article>
         <article class="motorcycle"><div class="team-type-icon-v61528">🏍️</div><div><h4>มอเตอร์ไซค์</h4><p>งานภาคสนามด้วยมอเตอร์ไซค์</p><strong>ต้องอยู่ Team ก่อนจัดกะ · ขั้นต่ำ 1 คน</strong></div></article>
         <article class="support"><div class="team-type-icon-v61528">🧰</div><div><h4>สนับสนุน</h4><p>งานสนับสนุน ไม่ได้ออกวิ่งงาน</p><strong>ต้องอยู่ทีม · ขั้นต่ำ 1 คน</strong></div></article>
       </div>
@@ -1976,7 +1976,7 @@
           <div class="field team-master-search-v61523"><label>ค้นหา</label><input class="input" id="teamMasterSearchV61523" placeholder="Team Code / ชื่อทีม / หน่วยงาน"/></div>
           <div class="team-master-toolbar-actions-v61523"><button class="btn btn-light" id="teamMasterSearchBtnV61523">ค้นหา</button></div>
         </div>
-        <div class="team-list-compact-meta-v61529f3"><span>รถยนต์ 3–5 คน</span><span>มอเตอร์ไซค์ ≥1 คน</span><span>สนับสนุน ≥1 คน</span><span class="team-master-auto-chip-v61523">AUTO CODE</span></div>
+        <div class="team-list-compact-meta-v61529f3"><span>รถยนต์ 1–5 คน</span><span>มอเตอร์ไซค์ ≥1 คน</span><span>สนับสนุน ≥1 คน</span><span class="team-master-auto-chip-v61523">AUTO CODE</span></div>
         <div class="table-wrap team-list-compact-table-v61529f3"><table class="team-master-table-v61523"><thead><tr><th>ทีม</th><th>รูปแบบ</th><th>หน่วยงาน</th><th>สมาชิก</th><th>สถานะ</th><th>ความพร้อม</th><th>จัดการ</th></tr></thead><tbody id="teamMasterBodyV61523"><tr><td colspan="7" class="fc-empty">กำลังโหลด...</td></tr></tbody></table></div>
       </div>
     </section>
@@ -2218,7 +2218,7 @@
     <div class="modal-header"><div><span class="eyebrow">AUTO-GENERATED TEAM</span><h3>สร้างทีมช่างเทคนิค</h3><p>เลือกหน่วยงานและรูปแบบ ระบบสร้าง Team Name / Team Code ให้เอง</p></div><button class="btn btn-light btn-icon" data-team-master-close-v61523>×</button></div>
     <div class="modal-body">
       <div class="field"><label>หน่วยงาน <span class="required-mark">*</span></label><select class="select" id="teamMasterCreateOrgV61523"></select></div>
-      <div class="field"><label>รูปแบบทีม <span class="required-mark">*</span></label><select class="select" id="teamMasterCreateCategoryV61524"><option value="CAR">รถยนต์ · 3–5 คน</option><option value="MOTORCYCLE">มอเตอร์ไซค์ · ขั้นต่ำ 1 คน</option><option value="SUPPORT">สนับสนุน · ขั้นต่ำ 1 คน</option></select></div>
+      <div class="field"><label>รูปแบบทีม <span class="required-mark">*</span></label><select class="select" id="teamMasterCreateCategoryV61524"><option value="CAR">รถยนต์ · 1–5 คน</option><option value="MOTORCYCLE">มอเตอร์ไซค์ · ขั้นต่ำ 1 คน</option><option value="SUPPORT">สนับสนุน · ขั้นต่ำ 1 คน</option></select></div>
       <div class="team-master-preview-v61523"><span>ทีมที่จะสร้าง</span><div><strong id="teamMasterPreviewNameV61523">-</strong><code id="teamMasterPreviewCodeV61523">-</code></div><small id="teamMasterPreviewOrgV61523">เลือกหน่วยงานและรูปแบบ</small></div>
       <div class="field"><label>หมายเหตุ</label><textarea class="input" id="teamMasterCreateNoteV61523" rows="3" maxlength="500" placeholder="ไม่บังคับ"></textarea></div>
       <div class="team-master-create-note-v61523"><i>✓</i><div><strong>ชื่อและ Team Code สร้างอัตโนมัติ</strong><span>เลขทีมเดิมจะไม่ถูกนำกลับมาใช้เมื่อปิดทีม</span></div></div>
@@ -2370,7 +2370,7 @@
       </div>
 
       <div class="operational-transfer-summary-v61528f2 operational-transfer-summary-split-v61529f5">
-        <div class="field"><label>หน่วยงาน</label><select class="select" id="teamOperationalProfileOrgV61527"></select></div>
+        <div class="field"><label>หน่วยงาน</label><details class="op-org-multi-min1" id="teamOperationalOrgPickerMin1"><summary id="teamOperationalOrgSummaryMin1">เลือกหน่วยงาน</summary><div class="op-org-options-min1"><label class="op-org-option-min1"><input type="checkbox" id="teamOperationalOrgAllMin1"/> <strong>เลือกทั้งหมด</strong></label><div id="teamOperationalOrgListMin1" class="op-org-list-min1"></div><button type="button" class="btn btn-primary btn-sm" id="teamOperationalOrgApplyMin1">ใช้หน่วยงานที่เลือก</button></div></details><small>เลือกหลายหน่วยงานเพื่อดูรายชื่อ · บันทึกตามทีมปลายทางทีละหน่วยงาน</small></div>
         <div class="field operational-effective-field-v61529f6"><label id="teamOperationalEffectiveLabelV61529F6">วันที่มีผล</label><input class="input" type="date" id="teamOperationalProfileEffectiveV61527"/><small class="operational-effective-help-v61529f6" id="teamOperationalEffectiveHelpV61529F6"></small></div>
         <div class="field operational-source-fixed-v61529f5" id="teamOperationalSourceFixedV61529F5"><label>พนักงานกลุ่ม</label><div class="operational-source-fixed-value-v61529f5">⚠️ <strong>รอกำหนดรูปแบบ</strong></div></div>
         <div class="field operational-source-select-v61529f5 hidden" id="teamOperationalSourceSelectV61529F5"><label>จากรูปแบบ</label><select class="select" id="teamOperationalProfileShowV61527"><option value="UNCLASSIFIED">⚠ รอกำหนดรูปแบบ</option><option value="CAR">🚗 รถยนต์</option><option value="MOTORCYCLE">🏍️ มอเตอร์ไซค์</option><option value="SUPPORT">🧰 สนับสนุน</option></select></div>
@@ -3663,6 +3663,6 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" referrerpolicy="no-referrer"></script>
-<script src="./app.js?v=6.16-master-m02g-coverage-20261201"></script>
+<script src="./app.js?v=6.16-team-min1-multiunit-20261202"></script>
 </body>
 </html>
