@@ -1608,7 +1608,7 @@ window.tcIsDayShiftCode = value =>
     const scheduleCacheArgsV616M = {...rpcArgs,p_org_id:orgIdV616M};
     const scheduleCacheKeyV61463 = scheduleReadCacheKeyV61463(scheduleCacheArgsV616M, disableRangePaging);
     const scheduleCachedV61463 = scheduleReadCacheV61463.get(scheduleCacheKeyV61463);
-    if (scheduleCachedV61463
+    if (params.p_force_fresh !== true && scheduleCachedV61463
         && Date.now() - Number(scheduleCachedV61463.savedAt || 0) <= SCHEDULE_READ_CACHE_TTL_V61463) {
       return cloneScheduleRowsV61463(scheduleCachedV61463.rows);
     }
@@ -20153,11 +20153,11 @@ window.tcIsDayShiftCode = value =>
           || 'กำหนดกะไม่ได้ตามเงื่อนไขลำดับกะดึก';
 
         const extraV616ax=restBlocked.length>1
-          ? ` • พบ ${restBlocked.length.toLocaleString('th-TH')} ช่องที่ติดเงื่อนไขเดียวกัน`
+          ? ` • รวม ${restBlocked.length.toLocaleString('th-TH')} ช่องที่บันทึกไม่ได้ (อาจรวมผลต่อเนื่องจากกะเดิม)`
           : '';
 
         return showQuickNightToastV616ay(
-          `${detailV616ax}${extraV616ax}`,
+          `${firstRest?.nightDate?`กะดึกวันที่ ${firstRest.nightDate} • `:firstRest?.date?`วันที่ ${firstRest.date} • `:''}${detailV616ax}${extraV616ax}`,
           'error'
         );
       }
@@ -21236,11 +21236,20 @@ ${skippedSummary(compatibility.skipped)}
       const batch=codes.slice(i,i+12);
       const rows=await window.TimeClockShiftAPI.getMonthlySchedule(app(),{
         p_month:start,p_start_date:start,p_end_date:end,
-        p_zone:document.getElementById('scheduleZone')?.value||null,
-        p_department:document.getElementById('scheduleDepartment')?.value||null,
-        p_emp_codes:batch,p_schedule_statuses:null,p_disable_range_paging:true
+        // Month copy is scoped by explicitly selected employee IDs and the canonical
+        // backend scope, not the calendar's current home-unit filter.
+        p_zone:null,p_department:null,p_org_id:null,
+        p_emp_codes:batch,p_schedule_statuses:null,p_disable_range_paging:true,p_force_fresh:true
       })||[];
       out.push(...rows);
+    }
+    // Never build a partial or duplicate month-copy payload.
+    for(const emp of codes){
+      const rows=out.filter(r=>String(r.emp_code||'').trim()===emp);
+      const dates=new Set(rows.map(r=>String(r.work_date||'').slice(0,10)));
+      if(rows.length!==last||dates.size!==last||[...dates].some(d=>d<start||d>end)){
+        throw new Error(`โหลดกะทั้งเดือนไม่ครบ: ${emp} (${dates.size}/${last} วัน) กรุณาตรวจสิทธิ์และลองใหม่`);
+      }
     }
     return out;
   }
@@ -21313,9 +21322,7 @@ ${skippedSummary(compatibility.skipped)}
     if(showLoading)app()?.showLoading('กำลังตรวจ 5D / 6D ของต้นทางและปลายทาง...');
     try{
       const [sourceRows,targetRows,previewV616BG]=await Promise.all([
-        (monthCopySourceRowsV61413.length&&monthCopyMonthV61413===month)
-          ? Promise.resolve(monthCopySourceRowsV61413)
-          : fetchMonthRowsForCopyV61413([source],month),
+        fetchMonthRowsForCopyV61413([source],month),
         fetchMonthRowsForCopyV61413(targets,month),
         monthCopyBackendPreviewV616BG(source,targets,month)
       ]);
@@ -21537,7 +21544,10 @@ ${skippedSummary(compatibility.skipped)}
         app()?.toast(`กะทั้งเดือนบันทึกแล้ว แต่ประมวลผล Attendance ไม่สำเร็จ: ${message}`,'warning');
         try{await app().loadSchedule();}catch(_){ }
       }else{
-        app()?.toast(message,'error');
+        const raw=String(e?.message||'');
+        const code=String(e?.code||'');
+        console.error('[TimeClock] R4E-R1 month copy failed',{code,message:raw,details:e?.details||null,hint:e?.hint||null});
+        app()?.toast(`${message}${code?` [${code}]`:''}${raw&&raw!==message?` • ${raw}`:''}`,'error');
         if(monthCopyPhaseV61413==='TARGET'&&monthCopySourceV61413&&monthCopyTargetsV61413.size){
           requestAnimationFrame(()=>openMonthCopyPasteV61413());
         }
@@ -39466,47 +39476,41 @@ ${names}${extra}
     const prev=t?.previousCode||'-', next=t?.nextCode||'-';
     switch(String(t?.sequenceReason||'').toUpperCase()){
       case 'NIGHT_PREVIOUS_REST_LT_6H': {
-        const mins=Number(
-          t?.sequenceRestMinutesV616au
-          ?? t?.nightSequenceRestMinutes
-          ?? t?.restMinutes
-        );
+        const rawMinutes=t?.nightSequenceRestMinutes ?? t?.sequenceRestMinutesV616au ?? t?.restMinutes;
+        const mins=rawMinutes==null?NaN:Number(rawMinutes);
         const hours=Number.isFinite(mins)
           ? (mins/60).toLocaleString('th-TH',{maximumFractionDigits:2})
           : '-';
-        const from=t?.sequenceFromCodeV616au||t?.nightSequenceFromCode||prev||'-';
-        const to=t?.sequenceToCodeV616au||t?.nightSequenceToCode||t?.targetCode||'-';
+        const from=t?.nightSequenceFromCode||t?.sequenceFromCodeV616au||prev||'-';
+        const to=t?.nightSequenceToCode||t?.sequenceToCodeV616au||t?.targetCode||'-';
         return `กำหนดกะดึกไม่ได้: เวลาพัก ${from} → ${to} มี ${hours} ชม. ต่ำกว่าเกณฑ์ 6 ชม.`;
       }
       case 'NIGHT_PREVIOUS_DAY_WORK':
         return `กำหนดกะดึกไม่ได้: ระบบกฎเดิมยังบล็อก DAY → NIGHT กรุณาติดตั้ง FIX16AU ให้ครบทั้ง Backend และ Front-end`;
       case 'NIGHT_NEXT_NOT_NIGHT_OR_DAYOFF':
       case 'NIGHT_NEXT_NOT_NIGHT_DAYOFF_OR_LEAVE': {
-        const mins=Number(
-          t?.sequenceRestMinutesV616au
-          ?? t?.nightSequenceRestMinutes
-          ?? t?.targetToNextRestMinutesV616au
-        );
+        const rawMinutes=t?.nightSequenceRestMinutes ?? t?.sequenceRestMinutesV616au ?? t?.targetToNextRestMinutesV616au;
+        const mins=rawMinutes==null?NaN:Number(rawMinutes);
         const hours=Number.isFinite(mins)
           ? (mins/60).toLocaleString('th-TH',{maximumFractionDigits:2})
           : null;
-        const from=t?.sequenceFromCodeV616au||t?.nightSequenceFromCode||t?.targetCode||'กะดึก';
-        const to=t?.sequenceToCodeV616au||t?.nightSequenceToCode||next||'-';
+        const from=t?.nightSequenceFromCode||t?.sequenceFromCodeV616au||t?.targetCode||'กะดึก';
+        const to=t?.nightSequenceToCode||t?.sequenceToCodeV616au||next||'-';
 
         if(Number.isFinite(mins)&&mins<360){
-          return `กำหนดกะดึกไม่ได้: หลัง ${from} สิ้นสุดถึง ${to} วันถัดไป พักเพียง ${hours} ชม. ต่ำกว่าเกณฑ์ 6 ชม. • กรุณาเปลี่ยนวันถัดไปเป็นกะดึก / วันหยุด / ลาเต็มวัน (LV)`;
+          return `กำหนดกะไม่ได้: หลัง ${from} สิ้นสุดถึง ${to} วันถัดไป พักเพียง ${hours} ชม. ต่ำกว่าเกณฑ์ 6 ชม. • กรุณาเปลี่ยนวันถัดไปเป็นกะดึก / วันหยุด / ลาเต็มวัน (LV)`;
         }
 
         if(Number.isFinite(mins)){
-          return `กำหนดกะดึกไม่ได้: วันถัดไปเป็น ${to} และมีเวลาพัก ${hours} ชม. • กฎ NIGHT → DAY ปัจจุบันกำหนดให้วันถัดไปต้องเป็นกะดึก / วันหยุด / ลาเต็มวัน (LV)`;
+          return `กำหนดกะไม่ได้: วันถัดไปเป็น ${to} และมีเวลาพัก ${hours} ชม. • กฎ NIGHT → DAY ปัจจุบันกำหนดให้วันถัดไปต้องเป็นกะดึก / วันหยุด / ลาเต็มวัน (LV)`;
         }
 
-        return `กำหนดกะดึกไม่ได้: วันถัดไปเป็น ${to} • หลังจัดกะดึก วันถัดไปต้องเป็นกะดึก / วันหยุด / ลาเต็มวัน (LV)`;
+        return `กำหนดกะไม่ได้: วันถัดไปเป็น ${to} • หลังจัดกะดึก วันถัดไปต้องเป็นกะดึก / วันหยุด / ลาเต็มวัน (LV)`;
       }
       case 'DAY_WORK_BEFORE_NEXT_NIGHT':
         return `กำหนดกะเช้า/กลางวันไม่ได้: วันถัดไปเป็นกะดึก ${next} • วันก่อนหน้าของกะดึกต้องไม่ใช่กะเช้า/กลางวัน`;
       case 'PREVIOUS_NIGHT_TARGET_INVALID': {
-        const mins=Number(t?.restMinutes);
+        const mins=t?.restMinutes==null?NaN:Number(t.restMinutes);
         const hours=Number.isFinite(mins)
           ? (mins/60).toLocaleString('th-TH',{maximumFractionDigits:2})
           : null;
@@ -39949,8 +39953,10 @@ ${names}${extra}
       night_sequence_night_date:violation?.night_date||null,
       night_sequence_rest_minutes:
         violation?.rest_minutes==null ? null : Number(violation.rest_minutes),
-      night_sequence_from_code:violation?.previous_code||null,
-      night_sequence_to_code:violation?.night_code||null,
+      night_sequence_from_code:String(violation?.reason||'').startsWith('NIGHT_NEXT_')
+        ? (violation?.night_code||null) : (violation?.previous_code||null),
+      night_sequence_to_code:String(violation?.reason||'').startsWith('NIGHT_NEXT_')
+        ? (violation?.next_code||null) : (violation?.night_code||null),
       previous_shift_code:violation?.previous_code||base?.previous_shift_code||null,
       next_shift_code:violation?.next_code||null,
       sequence_guard:sequence||null
@@ -40493,8 +40499,10 @@ ${names}${extra}
           nextCode:firstSeq.next_code,
           nightSequenceBlock:true,
           nightSequenceRestMinutes:firstSeq.rest_minutes==null?null:Number(firstSeq.rest_minutes),
-          nightSequenceFromCode:firstSeq.previous_code||null,
-          nightSequenceToCode:firstSeq.night_code||firstSeq.next_code||null
+          nightSequenceFromCode:String(firstSeq.reason||'').startsWith('NIGHT_NEXT_')
+            ? (firstSeq.night_code||null) : (firstSeq.previous_code||null),
+          nightSequenceToCode:String(firstSeq.reason||'').startsWith('NIGHT_NEXT_')
+            ? (firstSeq.next_code||null) : (firstSeq.night_code||null)
         })
       );
       return {allowed:false,blocks,warnings,nightSequenceGuard:nightSequenceGuardV61435};
