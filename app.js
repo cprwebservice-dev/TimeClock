@@ -26046,7 +26046,7 @@ console.info("[TimeClock] FIX16BS Acting Manager Admin Center shortcut active");
     if(!csvState.rows.length||!csvState.stats)return app()?.toast?.('กรุณาตรวจสอบไฟล์ก่อน','error');
     $('timeCsvImportBtn').disabled=true;$('timeCsvPreviewBtn').disabled=true;app()?.showLoading?.('กำลังเริ่มนำเข้า CSV...');
     try{
-      const s=csvState.stats;
+      const s=csvState.stats; const importStarted=performance.now();
       const begun=await rpc('ta_begin_time_csv_import',{p_file_name:csvState.file.name,p_file_size:csvState.file.size,p_raw_rows:s.rawRows,p_valid_rows:s.validRows,p_file_duplicate_rows:s.fileDuplicates,p_min_date:s.minDate,p_max_date:s.maxDate,p_note:$('timeCsvImportNote')?.value||null});
       const batchId=begun.id;csvState.batchId=batchId;let uploaded=0,inserted=0,dups=0,unmatched=0,conflicts=0;const size=1000;
       for(let i=0;i<csvState.rows.length;i+=size){
@@ -26055,14 +26055,18 @@ console.info("[TimeClock] FIX16BS Acting Manager Admin Center shortcut active");
         csvProgress((uploaded/csvState.rows.length)*70,`ส่งข้อมูล ${fmt(uploaded)} / ${fmt(csvState.rows.length)} รายการ`);
         [['timeCsvUploadedRows',uploaded],['timeCsvInsertedRows',inserted],['timeCsvExistingDuplicates',dups],['timeCsvUnmatchedRows',unmatched],['timeCsvGpsConflicts',conflicts]].forEach(([id,v])=>{if($(id))$(id).textContent=fmt(v)});
       }
-      const finished=await rpc('ta_finish_time_csv_import',{p_batch_id:batchId});let job=null;
+      const finished=await rpc('ta_finish_time_csv_import',{p_batch_id:batchId}); const uploadSeconds=Math.round((performance.now()-importStarted)/1000); let job=null;
       if($('timeCsvRebuildAttendance')?.checked)job=await runAttendanceJob(s.minDate,s.maxDate,batchId);else csvProgress(100,'นำเข้า CSV สำเร็จ');
       if (job && ['COMPLETED','COMPLETED_WITH_ERRORS'].includes(String(job.status||''))) {
         window.TimeClockConsistencyV61415?.invalidateAll?.();
       }
-      const warn=job?.status==='COMPLETED_WITH_ERRORS'?`<div class="mobileta-import-warning"><strong>Attendance สำเร็จบางส่วน</strong><div>ตรวจ Error Log ที่เมนูประมวลผล Attendance</div></div>`:'';
-      $('timeCsvResultPanel').innerHTML=`<div class="mobileta-result-card"><h3>นำเข้าข้อมูลลงเวลา CSV เรียบร้อย</h3><p>ใช้ค่าเข้า/ออกจากไฟล์โดยตรง ไม่ต้องจำแนก ALL</p>${warn}<div class="mobileta-result-grid"><div><span>เพิ่มใหม่</span><strong>${fmt(finished.inserted_rows)}</strong></div><div><span>ซ้ำฐานข้อมูล</span><strong>${fmt(finished.existing_duplicate_rows)}</strong></div><div><span>ไม่พบพนักงาน</span><strong>${fmt(finished.unmatched_employee_rows)}</strong></div><div><span>GPS Conflict</span><strong>${fmt(finished.gps_conflict_rows)}</strong></div><div><span>Attendance Job</span><strong>${esc(job?.status||'ไม่ได้ประมวลผล')}</strong></div><div><span>ช่วงวันที่</span><strong>${fmtDate(finished.min_date)}–${fmtDate(finished.max_date)}</strong></div></div></div>`;
-      csvProgress(100,'เสร็จสมบูรณ์');csvStatus('นำเข้าสำเร็จ','ready');app()?.toast?.('นำเข้า CSV และประมวลผลเรียบร้อย','success');await loadCsvHistory();
+      const jobStatus=String(job?.status||'NOT_REQUESTED').toUpperCase();
+      const jobOK=jobStatus==='COMPLETED';
+      const warn=jobOK?'':`<div class="mobileta-import-warning"><strong>${jobStatus==='NOT_REQUESTED'?'ยังไม่ได้ยืนยันผล Attendance':'Attendance: '+esc(jobStatus)}</strong><div>ตรวจสถานะจริงที่เมนูประมวลผล Attendance / Supabase</div></div>`;
+      $('timeCsvResultPanel').innerHTML=`<div class="mobileta-result-card"><h3>นำเข้าข้อมูลลงเวลา CSV เรียบร้อย</h3><p>นำเข้าข้อมูลลงเวลาสำเร็จ • ${fmt(uploadSeconds)} วินาที | รวมขั้นตอนที่เรียกจากหน้านี้ ${fmt(Math.round((performance.now()-importStarted)/1000))} วินาที</p><p>Batch ${esc(batchId)} • ผล Attendance แยกจากการนำเข้า</p>${warn}<div class="mobileta-result-grid"><div><span>เพิ่มใหม่</span><strong>${fmt(finished.inserted_rows)}</strong></div><div><span>ซ้ำฐานข้อมูล</span><strong>${fmt(finished.existing_duplicate_rows)}</strong></div><div><span>ไม่พบพนักงาน</span><strong>${fmt(finished.unmatched_employee_rows)}</strong></div><div><span>GPS Conflict</span><strong>${fmt(finished.gps_conflict_rows)}</strong></div><div><span>Attendance Job</span><strong>${esc(job?.status||'ไม่ได้ประมวลผล')}</strong></div><div><span>ช่วงวันที่</span><strong>${fmtDate(finished.min_date)}–${fmtDate(finished.max_date)}</strong></div></div></div>`;
+      if(jobOK){csvProgress(100,'นำเข้าและ Attendance Job เสร็จแล้ว');csvStatus('นำเข้าและ Job สำเร็จ','ready');app()?.toast?.('นำเข้า CSV และ Attendance Job สำเร็จ','success');}
+      else {const msg=jobStatus==='NOT_REQUESTED'?'นำเข้าสำเร็จ • ยังไม่ได้ยืนยันผล Attendance':'นำเข้าสำเร็จ • Attendance '+jobStatus; csvProgress(100,msg);csvStatus(msg,jobStatus==='NOT_REQUESTED'?'ready':'neutral');app()?.toast?.(msg,jobStatus==='NOT_REQUESTED'?'success':'warning');}
+      await loadCsvHistory();
     }catch(e){$('timeCsvResultPanel').innerHTML=`<div class="mobileta-result-card error"><h3>นำเข้าข้อมูลไม่สำเร็จ</h3><p>${esc(e.message||String(e))}</p></div>`;csvStatus('นำเข้าไม่สำเร็จ','error');app()?.toast?.(e.message||String(e),'error');}
     finally{app()?.hideLoading?.();$('timeCsvImportBtn').disabled=!csvState.rows.length;$('timeCsvPreviewBtn').disabled=false;}
   }
@@ -46305,7 +46309,7 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
         <article class="ttm-kpi"><span>Automation</span><strong id="ttmKpiAutomation">-</strong><small id="ttmKpiAutomationSub">-</small></article>
         <article class="ttm-kpi ttm-kpi-file"><span>Batch ล่าสุด</span><strong id="ttmKpiLastFile" title="-">-</strong><small id="ttmKpiLastFileSub">-</small></article>
         <article class="ttm-kpi"><span>TextTime Queue</span><strong id="ttmKpiQueue">0</strong><small id="ttmKpiQueueSub">-</small></article>
-        <article class="ttm-kpi"><span>Attendance Pending</span><strong id="ttmKpiAttendance">0</strong><small id="ttmKpiAttendanceSub">-</small></article>
+        <article class="ttm-kpi"><span>Attendance Pending (ทั้งระบบ)</span><strong id="ttmKpiAttendance">0</strong><small id="ttmKpiAttendanceSub">-</small></article>
         <article class="ttm-kpi" id="ttmKpiSlaCard"><span>Processing SLA</span><strong id="ttmKpiLatency">-</strong><small id="ttmKpiLatencySub">เป้าหมาย ≤ 2 ชม.</small></article>
         <article class="ttm-kpi"><span>Failed / Blocked</span><strong id="ttmKpiErrors">0</strong><small id="ttmKpiErrorsSub">-</small></article>
       </div>
@@ -46468,8 +46472,8 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
     const resolved = String(batch.gm04t_status || "").toUpperCase() === "SHADOW_READY";
     const hasAutomationQueue = Boolean(batch.queue_status);
     const historical = !batch.is_pilot_target && !hasAutomationQueue;
-    const applied = Boolean(batch.last_apply_lane) || ["WAITING_ATTENDANCE","COMPLETED"].includes(q);
-    const attendancePending = Number(data?.attendance?.pending || 0) > 0;
+    const applied = Boolean(batch.last_apply_lane);
+    const attendancePending = q === "WAITING_ATTENDANCE";
     const completed = q === "COMPLETED";
     const failed = q === "FAILED" || Boolean(batch.last_error);
     if (historical) {
@@ -46488,9 +46492,9 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
       {label:"Imported", done:importReady, active:!importReady},
       {label:"Queued", done:hasAutomationQueue, active:importReady && !hasAutomationQueue},
       {label:"Resolved", done:resolved, active:hasAutomationQueue && !resolved},
-      {label:"Applied", done:applied, active:resolved && !applied},
-      {label:"Attendance", done:applied && !attendancePending, active:applied && attendancePending},
-      {label:"Worker complete", done:completed, active:applied && !completed && !failed, error:failed}
+      {label:"Apply lane", done:applied, active:resolved && !applied && !completed && !failed, skipped:completed && !applied, note:applied?"พบเส้นทาง Apply":completed?"ไม่พบ Apply lane ในผลนี้":"ยังไม่ยืนยัน"},
+      {label:"Attendance", active:attendancePending, skipped:completed, note:completed?"ตรวจความครบถ้วนแยก":attendancePending?"รอ Worker / Gate":"ยังไม่ยืนยันผล"},
+      {label:"Worker complete", done:completed, active:!completed && !failed && hasAutomationQueue, error:failed}
     ];
   }
 
@@ -46663,10 +46667,9 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
 
   function attendanceText(row,data) {
     const q = String(row.queue_status || "").toUpperCase();
-    if (q === "WAITING_ATTENDANCE") return pill("WAITING_ATTENDANCE","Processing");
-    if (q === "COMPLETED") return pill("COMPLETED","Worker complete");
-    if (row.last_apply_lane && Number(data?.attendance?.pending || 0) === 0) return pill("COMPLETED","Queue clear");
-    if (row.last_apply_lane) return pill("ATTENDANCE","Pending");
+    if (q === "WAITING_ATTENDANCE") return pill("WAITING_ATTENDANCE","รอ Worker / Gate");
+    if (q === "COMPLETED") return pill("neutral","Worker จบ • ตรวจความครบถ้วน");
+    if (row.last_apply_lane) return pill("ATTENDANCE","ยังไม่ยืนยันผล Attendance");
     return pill("neutral","-");
   }
 
@@ -46691,7 +46694,7 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
       const latencySec = Number(row.latency_seconds || 0);
       const isAutomationBatch = Boolean(row.queue_status);
       const slaText = isAutomationBatch && latencySec
-        ? `<span class="ttm-cell-sub">${latencySec <= 7200 ? "SLA ผ่าน ≤ 2 ชม." : "เกิน SLA 2 ชม."}</span>`
+        ? `<span class="ttm-cell-sub">${String(row.queue_status||"").toUpperCase()==="COMPLETED" ? (latencySec <= 7200 ? "Worker จบภายใน 2 ชม." : "Worker จบเกิน 2 ชม.") : (latencySec <= 7200 ? "ยังไม่สิ้นสุด • ภายใน 2 ชม." : "ยังไม่สิ้นสุด • เกิน 2 ชม.")}</span>`
         : "";
       return `<tr title="${esc(row.last_error || "")}">
         <td>${esc(dateTime(row.created_at))}<span class="ttm-cell-sub">${esc(timeAgo(row.created_at))}</span></td>
@@ -46760,8 +46763,8 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
     if ($("ttmKpiAttendance")) $("ttmKpiAttendance").textContent = num(gf.pending);
     if ($("ttmKpiAttendanceSub")) {
       $("ttmKpiAttendanceSub").textContent = Number(gf.pending || 0) > 0
-        ? `กำลังประมวลผล • Blocked ${num(gf.blocked)} • Processed ${num(gf.processed)}`
-        : `Queue clear • Blocked ${num(gf.blocked)} • Processed ${num(gf.processed)}`;
+        ? `คิวทั้งระบบ • Blocked ${num(gf.blocked)} • Processed ${num(gf.processed)}`
+        : `ไม่พบ Pending ทั้งระบบ • Blocked ${num(gf.blocked)} • Processed ${num(gf.processed)}`;
     }
 
     const latencySec = Number(latestBatch?.latency_seconds || 0);
@@ -46770,15 +46773,15 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
     if ($("ttmKpiLatencySub")) {
       $("ttmKpiLatencySub").textContent = !latencySec
         ? "เป้าหมาย ≤ 2 ชม."
-        : latencySec <= 7200
-          ? "ผ่าน SLA • เป้าหมาย ≤ 2 ชม."
-          : "เกิน SLA • เป้าหมาย ≤ 2 ชม.";
+        : String(latestBatch?.queue_status||"").toUpperCase()!=="COMPLETED"
+          ? "ยังไม่สิ้นสุด • เป้าหมายเดิม ≤ 2 ชม."
+          : latencySec <= 7200 ? "Worker จบภายใน 2 ชม." : "Worker จบเกิน 2 ชม.";
     }
     if (slaCard) {
       slaCard.classList.remove("sla-ok","sla-warn","sla-error");
       if (latencySec) {
         const active = latestBatch && !["COMPLETED","FAILED"].includes(String(latestBatch.queue_status || "").toUpperCase());
-        slaCard.classList.add(latencySec <= 7200 ? "sla-ok" : active ? "sla-error" : "sla-warn");
+        slaCard.classList.add(active ? (latencySec <= 7200 ? "sla-warn" : "sla-error") : (String(latestBatch?.queue_status||"").toUpperCase()==="COMPLETED" && latencySec <= 7200 ? "sla-ok" : "sla-warn"));
       }
     }
 
