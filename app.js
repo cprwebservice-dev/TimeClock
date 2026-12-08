@@ -42237,17 +42237,20 @@ async function loadPortalTeamRowsV616AD(){
       <div class="team-membership-dual-v61528f1 team-membership-dual-v61529f15v">
         <section class="team-transfer-pane-v61528f1 source">
           <div class="team-transfer-pane-head-v61528f1">
-            <div><span>AVAILABLE</span><h4>พนักงานที่เลือกได้</h4><small id="teamMembershipSourceCountV61528F1">0 คน</small></div>
+            <div><span>EMPLOYEE SCOPE</span><h4>พนักงานใน Scope</h4><small id="teamMembershipSourceCountV61528F1">0 คน</small></div>
             <button type="button" class="btn btn-light btn-sm" id="teamMembershipSelectAllLeftV61528F1">เลือกทั้งหมด</button>
           </div>
           <div class="team-transfer-tools-v61528f1">
-            <input class="input" id="teamMembershipSearchV61524" placeholder="ค้นหารหัส ชื่อ ตำแหน่ง หรือทีม"/>
+            <input class="input" id="teamMembershipSearchV61524" placeholder="ค้นหารหัส ชื่อ ตำแหน่ง หน่วยงาน หรือทีม"/>
             <select class="input" id="teamMembershipSourceFilterV61528F1">
               <option value="ALL">ทั้งหมด</option>
               <option value="NO_TEAM">ยังไม่มีทีม</option>
               <option value="OTHER_TEAM">อยู่ทีมอื่น</option>
               <option value="REMOVED">นำออกจากทีมนี้</option>
+              <option value="ELIGIBLE">เลือกเข้าทีมได้</option>
+              <option value="READ_ONLY">ดูได้เท่านั้น</option>
             </select>
+            <details id="teamMembershipOrgPickerR1" style="grid-column:1/-1"><summary>กรองหน่วยงาน (ทั้งหมด)</summary><label style="display:block;padding:5px 0"><input type="checkbox" id="teamMembershipOrgAllR1" checked/> เลือกทุกหน่วยงาน</label><div id="teamMembershipOrgListR1" style="max-height:120px;overflow:auto;display:grid;gap:4px"></div></details>
           </div>
           <div class="team-transfer-list-v61528f1" id="teamMembershipListV61524"><div class="fc-empty">กำลังโหลด...</div></div>
         </section>
@@ -44210,7 +44213,7 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
    ============================================================================ */
 (()=>{
   'use strict';
-  const VERSION='6.15.29 FIX16CG BORROW MONTH-START BACKDATE';
+  const VERSION='6.15.29 FIX16CG + TEAM SCOPE R1';
   const $=id=>document.getElementById(id);
   const app=()=>window.TimeClockApp;
   const esc=v=>String(v??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -44221,7 +44224,7 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
   const isHr=()=>role()==='HR_ADMIN';
   const toast=(m,t='info')=>app()?.toast?.(m,t);
   const state={
-    orgs:[],teams:[],summary:null,audit:[],activeTab:'OVERVIEW',activeTeam:null,members:[],workingMembers:[],selected:new Set(),initialMembership:new Set(),membershipLeftPicked:new Set(),membershipRightPicked:new Set(),membershipPreview:null,
+    orgs:[],teams:[],summary:null,audit:[],activeTab:'OVERVIEW',activeTeam:null,members:[],workingMembers:[],selected:new Set(),initialMembership:new Set(),membershipLeftPicked:new Set(),membershipRightPicked:new Set(),membershipPreview:null,membershipScopeRows:[],membershipLoading:false,membershipSaving:false,membershipLoadSeq:0,membershipPreviewSeq:0,membershipPreviewKey:null,membershipError:null,
     enforcement:null,enforcementRows:[],enforcementSelected:new Set(),enforcementScope:'TEAM',enforcementModalState:null,runtime:null,runtimeCheckedAt:0,runtimePromise:null,
     opPool:[],opTeams:[],opSelected:new Set(),opLeftPicked:new Set(),opRightPicked:new Set(),opPreview:null,opLoading:false,opOrgIds:new Set(),opLoadSeq:0,opPreviewSeq:0,opSaving:false,opMode:'ASSIGN',opPendingSearch:'',
     changeRows:[],enforcementAudit:[],changeChannel:null,changeTimer:null,
@@ -44637,17 +44640,41 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
 
   function membershipRowSearchMatch(r,q){
     if(!q)return true;
-    return [r.emp_code,r.full_name,r.position_name,r.org_code,r.current_team_code,r.current_team_name]
+    return [r.emp_code,r.full_name,r.position_name,r.org_code,r.org_name,r.department,r.current_team_code,r.current_team_name]
       .some(v=>String(v||'').toLowerCase().includes(q));
+  }
+  function membershipOrgKey(r){return String(r.org_id||r.org_code||'__UNKNOWN__');}
+  function membershipVisiblePool(){
+    const candidates=new Map(state.members.map(r=>[String(r.emp_code),r]));
+    const pool=state.membershipScopeRows.map(r=>{
+      const c=candidates.get(String(r.emp_code));
+      return {...r,...(c||{}),full_name:c?.full_name||r.full_name,position_name:c?.position_name||r.position_name,org_id:r.org_id||c?.org_id,org_code:r.org_code||c?.org_code,org_name:r.org_name||c?.org_name,_membershipEligible:!!c};
+    });
+    return pool;
+  }
+  function renderMembershipOrgPicker(){
+    const box=$('teamMembershipOrgListR1');if(!box)return;
+    const orgs=new Map();for(const r of membershipVisiblePool())orgs.set(membershipOrgKey(r),[r.org_code,r.org_name||r.department].filter(Boolean).join(' · ')||'ไม่ระบุหน่วยงาน');
+    box.innerHTML=[...orgs.entries()].sort((a,b)=>a[1].localeCompare(b[1],'th')).map(([id,name])=>`<label><input type="checkbox" data-membership-org-r1="${esc(id)}" checked/> ${esc(name)}</label>`).join('');
+    const all=$('teamMembershipOrgAllR1');if(all){all.checked=true;all.indeterminate=false;}
+    syncMembershipOrgPicker();
+  }
+  function syncMembershipOrgPicker(){
+    const boxes=[...($('teamMembershipOrgListR1')?.querySelectorAll('input')||[])],n=boxes.filter(b=>b.checked).length,all=$('teamMembershipOrgAllR1');
+    if(all){all.checked=n===boxes.length;all.indeterminate=n>0&&n<boxes.length;}
+    const label=$('teamMembershipOrgPickerR1')?.querySelector('summary');if(label)label.textContent=`กรองหน่วยงาน (${n===boxes.length?'ทั้งหมด':n+' / '+boxes.length})`;
   }
   function membershipSourceRows(){
     const q=String($('teamMembershipSearchV61524')?.value||'').toLowerCase().trim();
     const f=String($('teamMembershipSourceFilterV61528F1')?.value||'ALL').toUpperCase();
-    return state.members.filter(r=>{
+    const boxes=[...($('teamMembershipOrgListR1')?.querySelectorAll('input')||[])],orgs=new Set(boxes.filter(b=>b.checked).map(b=>b.dataset.membershipOrgR1));
+    return membershipVisiblePool().filter(r=>{
       const code=String(r.emp_code);
-      if(state.selected.has(code)||!membershipRowSearchMatch(r,q))return false;
+      if(state.selected.has(code)||!membershipRowSearchMatch(r,q)||(boxes.length&&!orgs.has(membershipOrgKey(r))))return false;
       const cur=String(r.current_team_code||'');
       const wasHere=state.initialMembership.has(code);
+      if(f==='ELIGIBLE'&&!r._membershipEligible)return false;
+      if(f==='READ_ONLY'&&r._membershipEligible)return false;
       if(f==='NO_TEAM'&&cur)return false;
       if(f==='OTHER_TEAM'&&(!cur||cur===String(state.activeTeam?.team_code||'')))return false;
       if(f==='REMOVED'&&!wasHere)return false;
@@ -44679,15 +44706,19 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
   function membershipWorkingCountV61529F15Q(){return membershipPermanentWorkingCountV61529F15Q()+membershipBorrowInRowsV61529F15Q().length;}
   function membershipTemporaryLabelV61529F15Q(r){return String(r?.assignment_type||'').toUpperCase()==='BORROW_CROSS_ORG'?'ยืมตัว':'ชั่วคราว';}
   function memberSubline(r){
-    const type=r.operational_type||r.car_category||state.activeTeam?.team_category;
+    const type=r.operational_type||r.car_category||'UNCLASSIFIED';
     return `${r.position_name||'-'} · ${catIcon(type)} ${catLabel(type)}`;
   }
   function syncMembershipTransferControls(){
     const src=membershipSourceRows(),target=membershipTargetRows(),chg=membershipChangeCounts(),p=policy(state.activeTeam?.team_category);
     const moveR=$('teamMembershipMoveRightV61528F1'),moveL=$('teamMembershipMoveLeftV61528F1');
-    if(moveR)moveR.disabled=state.membershipLeftPicked.size===0;
-    if(moveL)moveL.disabled=state.membershipRightPicked.size===0;
-    $('teamMembershipSourceCountV61528F1')&&($('teamMembershipSourceCountV61528F1').textContent=`${src.length.toLocaleString('th-TH')} คน`);
+    const busy=state.membershipLoading||state.membershipSaving||!!state.membershipError;
+    if(moveR)moveR.disabled=busy||state.membershipLeftPicked.size===0;
+    if(moveL)moveL.disabled=busy||state.membershipRightPicked.size===0;
+    const all=$('teamMembershipSelectAllLeftV61528F1');if(all)all.disabled=busy||!src.some(r=>r._membershipEligible);
+    const save=$('teamMembershipSaveV61524');if(save)save.disabled=busy||!chg.changed||state.membershipPreview?.allowed!==true||state.membershipPreviewKey!==membershipKey();
+    const effective=$('teamMembershipEffectiveV61524');if(effective)effective.disabled=state.membershipSaving;
+    $('teamMembershipSourceCountV61528F1')&&($('teamMembershipSourceCountV61528F1').textContent=`${src.length.toLocaleString('th-TH')} คน · เลือกได้ ${src.filter(r=>r._membershipEligible).length} คน${String($('teamMembershipSearchV61524')?.value||'').trim()?` · พบในทีมขวา ${target.filter(r=>membershipRowSearchMatch(r,String($('teamMembershipSearchV61524')?.value||'').trim().toLowerCase())).length} คน`:''}`);
     $('teamMembershipTargetCountV61528F1')&&($('teamMembershipTargetCountV61528F1').textContent=`${target.length.toLocaleString('th-TH')} คน`);
     const borrowedIn=membershipBorrowInRowsV61529F15Q().length,workingCount=membershipWorkingCountV61529F15Q();
     $('teamMembershipCurrentV61528F1')&&($('teamMembershipCurrentV61528F1').textContent=`${state.initialMembership.size.toLocaleString('th-TH')} คน`);
@@ -44701,16 +44732,17 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
   }
   function renderMemberList(){
     const left=$('teamMembershipListV61524'),right=$('teamMembershipTargetListV61528F1');if(!left||!right)return;
+    if(state.membershipLoading||state.membershipError){left.innerHTML=`<div class="fc-empty">${esc(state.membershipError||'กำลังโหลดพนักงานทั้งหมดใน Scope...')}</div>`;right.innerHTML='<div class="fc-empty">ยังไม่พร้อมจัดสมาชิก</div>';syncMembershipTransferControls();return;}
     const rows=membershipSourceRows(),target=membershipTargetRows();
     // keep only picks that are still visible / valid
-    state.membershipLeftPicked=new Set([...state.membershipLeftPicked].filter(c=>rows.some(r=>String(r.emp_code)===String(c))));
+    state.membershipLeftPicked=new Set([...state.membershipLeftPicked].filter(c=>rows.some(r=>r._membershipEligible&&String(r.emp_code)===String(c))));
     state.membershipRightPicked=new Set([...state.membershipRightPicked].filter(c=>target.some(r=>String(r.emp_code)===String(c))));
     left.innerHTML=rows.length?rows.map(r=>{
       const code=String(r.emp_code),wasHere=state.initialMembership.has(code),cur=String(r.current_team_code||'');
-      const origin=wasHere?'นำออกจากทีมนี้':cur&&cur!==String(state.activeTeam?.team_code||'')?`อยู่ทีม ${cur}`:'ยังไม่มีทีม';
+      const origin=!r._membershipEligible?'ดูได้เท่านั้น · ไม่ผ่านเงื่อนไขเข้าทีมนี้':wasHere?'นำออกจากทีมนี้':cur&&cur!==String(state.activeTeam?.team_code||'')?`อยู่ทีม ${cur}`:'ยังไม่มีทีม';
       const originCls=wasHere?'removed':cur?'other':'none';
-      return `<label class="team-transfer-row-v61528f1 ${state.membershipLeftPicked.has(code)?'picked':''}"><input type="checkbox" data-team-membership-left-check-v61528f1="${esc(code)}" ${state.membershipLeftPicked.has(code)?'checked':''}/><div class="team-transfer-person-v61528f1"><strong>${esc(code)} · ${esc(r.full_name||'-')}</strong><span>${esc(memberSubline(r))}</span><small class="origin ${originCls}">${esc(origin)}</small></div></label>`;
-    }).join(''):'<div class="fc-empty">ไม่พบพนักงานที่สามารถเลือกได้</div>';
+      return `<label class="team-transfer-row-v61528f1 ${state.membershipLeftPicked.has(code)?'picked':''}"><input type="checkbox" data-team-membership-left-check-v61528f1="${esc(code)}" ${state.membershipLeftPicked.has(code)?'checked':''} ${!r._membershipEligible||state.membershipSaving?'disabled':''}/><div class="team-transfer-person-v61528f1"><strong>${esc(code)} · ${esc(r.full_name||'-')}</strong><span>${esc(memberSubline(r))}</span><span>${esc([r.org_code,r.org_name||r.department].filter(Boolean).join(' · ')||'ไม่ระบุหน่วยงาน')}</span><small class="origin ${originCls}">${esc(origin)}</small>${!r._membershipEligible&&cur?`<small>${esc(cur)}</small>`:''}</div></label>`;
+    }).join(''):'<div class="fc-empty">ไม่พบพนักงานตามตัวกรอง</div>';
     const borrowedOut=membershipBorrowedOutMapV61529F15Q();
     right.innerHTML=target.length?target.map(r=>{
       const code=String(r.emp_code),existing=state.initialMembership.has(code),cur=String(r.current_team_code||''),out=borrowedOut.get(code);
@@ -44726,17 +44758,18 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
     syncMembershipTransferControls();
   }
   function moveMembershipRight(){
-    if(!state.membershipLeftPicked.size)return;
+    if(state.membershipLoading||state.membershipSaving||state.membershipError||!state.membershipLeftPicked.size)return;
+    if([...state.membershipLeftPicked].some(c=>!membershipSourceRows().some(r=>r._membershipEligible&&String(r.emp_code)===c)))return;
     const p=policy(state.activeTeam?.team_category),next=state.selected.size+state.membershipLeftPicked.size;
     if(p.max!=null&&next>p.max){const slots=Math.max(0,p.max-state.selected.size);toast(`ทีม${catLabel(state.activeTeam?.team_category)}เพิ่มได้อีกสูงสุด ${slots} คน (สูงสุด ${p.max} คน/ทีม)`,'warning');return;}
     state.membershipLeftPicked.forEach(c=>state.selected.add(String(c)));state.membershipLeftPicked.clear();state.membershipRightPicked.clear();state.membershipPreview=null;renderMemberList();scheduleMembershipPreview();
   }
   function moveMembershipLeft(){
-    if(!state.membershipRightPicked.size)return;
+    if(state.membershipLoading||state.membershipSaving||state.membershipError||!state.membershipRightPicked.size)return;
     state.membershipRightPicked.forEach(c=>state.selected.delete(String(c)));state.membershipRightPicked.clear();state.membershipLeftPicked.clear();state.membershipPreview=null;renderMemberList();scheduleMembershipPreview();
   }
   function selectAllMembershipLeft(){
-    const rows=membershipSourceRows();if(!rows.length)return;
+    if(state.membershipLoading||state.membershipSaving||state.membershipError)return;const rows=membershipSourceRows().filter(r=>r._membershipEligible);if(!rows.length)return;
     const all=rows.every(r=>state.membershipLeftPicked.has(String(r.emp_code)));
     state.membershipLeftPicked=all?new Set():new Set(rows.map(r=>String(r.emp_code)));renderMemberList();
   }
@@ -44760,42 +44793,78 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
     box.innerHTML=`<div class="team-impact-title-v61528"><strong>Impact Preview ก่อนบันทึก</strong><span class="${p.allowed?'ok':'blocked'}">${p.allowed?'✓ ผ่านทุกเงื่อนไข':'! ต้องแก้ไข'}</span></div><div class="team-impact-target-v61528"><span>${esc(p.team_code||state.activeTeam?.team_code||'-')}</span><strong>${Number(target.before_count??state.initialMembership.size)} → ${Number(target.after_count??state.selected.size)} คน</strong><small>สมาชิกประจำ · ขั้นต่ำ ${Number(target.min_members??policy(state.activeTeam?.team_category).min)}${target.max_members!=null?` · สูงสุด ${Number(target.max_members)}`:policy(state.activeTeam?.team_category).max!=null?` · สูงสุด ${policy(state.activeTeam?.team_category).max}`:' · ไม่จำกัดสูงสุด'} · ปฏิบัติงานรวมยืมตัว ${workingCount} คน</small></div>${workingWarn}${sources.length?`<div class="team-impact-sources-v61528">${sources.map(s=>`<div class="${s.blocked?'blocked':'ok'}"><span>${esc(s.team_code||'-')}</span><strong>${Number(s.before_count||0)} → ${Number(s.after_count||0)} คน</strong><small>${s.blocked?`ต่ำกว่าขั้นต่ำ ${Number(s.min_members||0)}`:Number(s.after_count||0)===0?'ทีมจะกลับเป็นรอสมาชิก':'ผ่าน'}</small></div>`).join('')}</div>`:''}${blockers.length?`<div class="team-impact-blockers-v61528">${blockers.map(b=>`<p>• ${esc(previewBlockerText(b))}</p>`).join('')}</div>`:''}${recovery}`;
     const btn=$('teamMembershipSaveV61524');if(btn)btn.disabled=p.allowed!==true||!chg.changed;syncMembershipTransferControls();
   }
-  function previewBlockerText(b){const c=String(b?.code||'');if(c==='EMPLOYEE_START_DATE_REQUIRED')return `ไม่พบวันเริ่มงานของพนักงาน ${Number(b.count||0)>0?`${Number(b.count)} คน`:''} กรุณาตรวจ Employee Master`;if(c==='OPERATIONAL_ASSIGN_EFFECTIVE_MUST_CURRENT_MONTH_START')return `ฐานวันที่กำหนดครั้งแรกต้องเป็น ${fmtDate(b.required_date||operationalCurrentMonthStart())} • ระบบจะเลื่อนไปวันเริ่มงานรายคนเมื่อจำเป็น`;if(c==='OPERATIONAL_CHANGE_EFFECTIVE_BEFORE_CURRENT_MONTH')return `ไม่สามารถเปลี่ยนรูปแบบย้อนหลังไปก่อน ${fmtDate(b.minimum_effective_date||operationalCurrentMonthStart())}`;if(c==='OPERATIONAL_CHANGE_EFFECTIVE_BEFORE_START_DATE')return `วันที่มีผลต้องไม่ก่อนวันเริ่มงานพนักงาน • เร็วสุด ${fmtDate(b.minimum_effective_date||b.employee_start_date||operationalCurrentMonthStart())}`;if(c==='OPERATIONAL_CHANGE_EFFECTIVE_TOO_EARLY')return `วันที่มีผลต้องไม่ก่อนวันเริ่มงาน/วันที่กำหนดรูปแบบครั้งแรก • เร็วสุด ${fmtDate(b.minimum_effective_date||operationalCurrentMonthStart())}`;if(c==='OPERATIONAL_PROFILE_MIXED_ASSIGN_CHANGE_NOT_ALLOWED')return 'กรุณาแยก “กำหนดรูปแบบครั้งแรก” และ “เปลี่ยนรูปแบบ” เป็นคนละรายการ';if(c==='TARGET_TEAM_ABOVE_MAX')return `${b.team_code||'ทีม'} จะมี ${b.after_count} คน เกินสูงสุด ${b.max_members}`;if(c==='TARGET_TEAM_BELOW_MIN')return `${b.team_code||'ทีม'} จะมี ${b.after_count} คน ต่ำกว่าขั้นต่ำ ${b.min_members}`;if(c==='SOURCE_TEAM_BELOW_MIN')return b.team_code?`ทีมต้นทาง ${b.team_code} จะเหลือ ${b.after_count??b.remaining??'-'} คน ต่ำกว่าขั้นต่ำ ${b.min_members??'-'}`:'ทีมต้นทางบางทีมจะเหลือสมาชิกต่ำกว่าขั้นต่ำ';if(c==='TEAM_MEMBER_OPERATIONAL_TYPE_MISMATCH')return 'มีพนักงานที่รูปแบบการปฏิบัติงานไม่ตรงกับประเภททีม';if(c==='TEAM_MEMBER_ORG_MISMATCH')return 'มีพนักงานที่ไม่ผ่านเงื่อนไขหน่วยงานหรือ Manager ผู้รับผิดชอบ';return c||'ยังไม่ผ่านเงื่อนไข';}
+  function previewBlockerText(b){const c=String(b?.code||'');if(c.includes('TEAM_PERIOD_CLOSED_OR_MISSING'))return 'ไม่สามารถแก้สมาชิกในรอบปิดหรือรอบที่ยังไม่ได้กำหนด';if(c.includes('TEAM_APPROVED_BORROW_OVERLAP'))return 'มีรายการยืมตัวอนุมัติที่ทับซ้อน กรุณาจัดการที่เมนูยืมตัวก่อน';if(c.includes('TEAM_EFFECTIVE_SCOPE_DENIED')||c.includes('TEAM_EMPLOYEE_EFFECTIVE_SCOPE_DENIED')||c.includes('TEAM_SOURCE_EFFECTIVE_SCOPE_DENIED'))return 'สิทธิ์ตามวันที่มีผลหรือ Scope ทีมต้นทาง/พนักงานไม่อนุญาต';if(c==='EMPLOYEE_START_DATE_REQUIRED')return `ไม่พบวันเริ่มงานของพนักงาน ${Number(b.count||0)>0?`${Number(b.count)} คน`:''} กรุณาตรวจ Employee Master`;if(c==='OPERATIONAL_ASSIGN_EFFECTIVE_MUST_CURRENT_MONTH_START')return `ฐานวันที่กำหนดครั้งแรกต้องเป็น ${fmtDate(b.required_date||operationalCurrentMonthStart())} • ระบบจะเลื่อนไปวันเริ่มงานรายคนเมื่อจำเป็น`;if(c==='OPERATIONAL_CHANGE_EFFECTIVE_BEFORE_CURRENT_MONTH')return `ไม่สามารถเปลี่ยนรูปแบบย้อนหลังไปก่อน ${fmtDate(b.minimum_effective_date||operationalCurrentMonthStart())}`;if(c==='OPERATIONAL_CHANGE_EFFECTIVE_BEFORE_START_DATE')return `วันที่มีผลต้องไม่ก่อนวันเริ่มงานพนักงาน • เร็วสุด ${fmtDate(b.minimum_effective_date||b.employee_start_date||operationalCurrentMonthStart())}`;if(c==='OPERATIONAL_CHANGE_EFFECTIVE_TOO_EARLY')return `วันที่มีผลต้องไม่ก่อนวันเริ่มงาน/วันที่กำหนดรูปแบบครั้งแรก • เร็วสุด ${fmtDate(b.minimum_effective_date||operationalCurrentMonthStart())}`;if(c==='OPERATIONAL_PROFILE_MIXED_ASSIGN_CHANGE_NOT_ALLOWED')return 'กรุณาแยก “กำหนดรูปแบบครั้งแรก” และ “เปลี่ยนรูปแบบ” เป็นคนละรายการ';if(c==='TARGET_TEAM_ABOVE_MAX')return `${b.team_code||'ทีม'} จะมี ${b.after_count} คน เกินสูงสุด ${b.max_members}`;if(c==='TARGET_TEAM_BELOW_MIN')return `${b.team_code||'ทีม'} จะมี ${b.after_count} คน ต่ำกว่าขั้นต่ำ ${b.min_members}`;if(c==='SOURCE_TEAM_BELOW_MIN')return b.team_code?`ทีมต้นทาง ${b.team_code} จะเหลือ ${b.after_count??b.remaining??'-'} คน ต่ำกว่าขั้นต่ำ ${b.min_members??'-'}`:'ทีมต้นทางบางทีมจะเหลือสมาชิกต่ำกว่าขั้นต่ำ';if(c==='TEAM_MEMBER_OPERATIONAL_TYPE_MISMATCH')return 'มีพนักงานที่รูปแบบการปฏิบัติงานไม่ตรงกับประเภททีม';if(c==='TEAM_MEMBER_ORG_MISMATCH')return 'มีพนักงานที่ไม่ผ่านเงื่อนไขหน่วยงานหรือ Manager ผู้รับผิดชอบ';return c||'ยังไม่ผ่านเงื่อนไข';}
   async function previewMembership(){
-    if(!state.activeTeam)return;
-    if(!membershipHasChanges()){state.membershipPreview=null;renderMembershipPreview();return;}
-    const d=$('teamMembershipEffectiveV61524')?.value||today();state.membershipPreview=null;renderMembershipPreview();
-    try{state.membershipPreview=await rpc('ta_preview_team_membership_change_v61528',{p_team_id:state.activeTeam.team_id,p_emp_codes:[...state.selected],p_effective_from:d});renderMembershipPreview();}catch(e){state.membershipPreview={allowed:false,blockers:[{code:human(e)}]};renderMembershipPreview();}
+    if(!state.activeTeam||state.membershipLoading||state.membershipSaving||state.membershipError)return;
+    const seq=++state.membershipPreviewSeq,key=membershipKey();
+    state.membershipPreview=null;state.membershipPreviewKey=null;renderMembershipPreview();
+    if(!membershipHasChanges())return;
+    const args={p_team_id:state.activeTeam.team_id,p_emp_codes:[...state.selected],p_effective_from:$('teamMembershipEffectiveV61524')?.value};
+    let p;try{p=await rpc('ta_preview_team_membership_change_v61528',args);}catch(e){p={allowed:false,blockers:[{code:human(e)}]};}
+    if(seq!==state.membershipPreviewSeq||key!==membershipKey())return;
+    state.membershipPreview=p;state.membershipPreviewKey=key;renderMembershipPreview();
   }
-  function scheduleMembershipPreview(){clearTimeout(membershipPreviewTimer);membershipPreviewTimer=setTimeout(previewMembership,180);}
+  function membershipKey(){return JSON.stringify([String(state.activeTeam?.team_id||''),$('teamMembershipEffectiveV61524')?.value||'',...([...state.selected].sort())]);}
+  function scheduleMembershipPreview(){clearTimeout(membershipPreviewTimer);state.membershipPreviewSeq++;state.membershipPreviewKey=null;state.membershipPreview=null;renderMembershipPreview();membershipPreviewTimer=setTimeout(previewMembership,180);}
   async function openMembership(teamId){
+    if(state.membershipSaving)return;
     const t=state.teams.find(x=>String(x.team_id)===String(teamId));if(!t)return;
     state.activeTeam=t;state.selected.clear();state.initialMembership.clear();state.membershipLeftPicked.clear();state.membershipRightPicked.clear();state.membershipPreview=null;
     $('teamMembershipTitleV61524')&&($('teamMembershipTitleV61524').textContent=`${t.team_name} · ${t.team_code}`);
     $('teamMembershipCategoryV61524')&&($('teamMembershipCategoryV61524').textContent=`${catIcon(t.team_category)} ${catLabel(t.team_category)}`);
-    $('teamMembershipEffectiveV61524')&&($('teamMembershipEffectiveV61524').value=today());
+    $('teamMembershipEffectiveV61524')&&($('teamMembershipEffectiveV61524').value=teamWorkspaceReferenceDateV616AX());
+    if($('teamMembershipNoteV61524'))$('teamMembershipNoteV61524').value='';
     $('teamMembershipSearchV61524')&&($('teamMembershipSearchV61524').value='');$('teamMembershipSourceFilterV61528F1')&&($('teamMembershipSourceFilterV61528F1').value='ALL');
     const p=policy(t.team_category);$('teamMembershipPolicyV61524')&&($('teamMembershipPolicyV61524').innerHTML=`<div><strong>${catIcon(t.team_category)} ${catLabel(t.team_category)}</strong><span>${esc(p.label)}${t.team_category==='MOTORCYCLE'?' · ต้องมีทีมก่อนจัดกะ':''}</span></div><small><b>วันที่มีผล</b> ด้านบนเป็นวันที่เริ่มสมาชิก/ย้ายทีม • เปลี่ยนได้ก่อนบันทึก • สมาชิกยืมตัวอ่านอย่างเดียวและแก้ช่วงที่เมนูยืมตัวช่าง</small>`);
-    $('teamMembershipModalV61524')?.classList.remove('hidden');await loadMembershipCandidates();
+    $('teamMembershipModalV61524')?.classList.remove('hidden');$('teamMembershipModalV61524')?.setAttribute('aria-hidden','false');await loadMembershipCandidates();
   }
   function closeMembership(){
-    $('teamMembershipModalV61524')?.classList.add('hidden');state.activeTeam=null;state.members=[];state.workingMembers=[];state.selected.clear();state.initialMembership.clear();state.membershipLeftPicked.clear();state.membershipRightPicked.clear();state.membershipPreview=null;
+    if(state.membershipSaving)return;
+    clearTimeout(membershipPreviewTimer);state.membershipLoadSeq++;state.membershipPreviewSeq++;state.membershipLoading=false;state.membershipError=null;state.membershipPreviewKey=null;
+    $('teamMembershipModalV61524')?.classList.add('hidden');$('teamMembershipModalV61524')?.setAttribute('aria-hidden','true');state.activeTeam=null;state.members=[];state.membershipScopeRows=[];state.workingMembers=[];state.selected.clear();state.initialMembership.clear();state.membershipLeftPicked.clear();state.membershipRightPicked.clear();state.membershipPreview=null;
+  }
+  async function membershipPagedRpc(name,args,isCurrent){
+    await ensureFreshSession(false);
+    const client=app()?.state?.client,rows=[],seen=new Set(),size=500;
+    for(let offset=0;offset<50000;offset+=size){
+      if(!isCurrent())return [];
+      const {data,error}=await client.rpc(name,args).order('emp_code',{ascending:true}).range(offset,offset+size-1);
+      if(error)throw error;if(!Array.isArray(data))throw new Error('TEAM_SCOPE_INVALID_RESPONSE: '+name);
+      for(const row of data){const code=String(row.emp_code||'').trim();if(!code||seen.has(code))throw new Error('TEAM_SCOPE_DUPLICATE_OR_UNSTABLE_PAGE: '+name);seen.add(code);rows.push({...row,emp_code:code});}
+      if(data.length<size)return rows;
+    }
+    throw new Error('TEAM_SCOPE_PAGE_LIMIT: ไม่สามารถยืนยันว่ารายชื่อครบ');
   }
   async function loadMembershipCandidates(){
-    if(!state.activeTeam)return;
+    if(!state.activeTeam||state.membershipSaving)return;
+    const seq=++state.membershipLoadSeq,team=state.activeTeam.team_id,d=$('teamMembershipEffectiveV61524')?.value;
+    const current=()=>seq===state.membershipLoadSeq&&String(state.activeTeam?.team_id)===String(team)&&d===$('teamMembershipEffectiveV61524')?.value;
+    clearTimeout(membershipPreviewTimer);state.membershipPreviewSeq++;state.membershipPreviewKey=null;state.membershipPreview=null;state.membershipLoading=true;state.membershipError=null;state.members=[];state.membershipScopeRows=[];state.workingMembers=[];state.initialMembership.clear();state.selected.clear();state.membershipLeftPicked.clear();state.membershipRightPicked.clear();renderMemberList();renderMembershipPreview();
     try{
-      app()?.showLoading?.('กำลังโหลดสมาชิก...');const d=$('teamMembershipEffectiveV61524')?.value||today();
-      state.members=await rpc('ta_get_team_membership_candidates_v61524',{p_team_id:state.activeTeam.team_id,p_effective_date:d})||[];
-      try{state.workingMembers=await rpc('ta_get_team_working_members_v61529f15q',{p_team_id:state.activeTeam.team_id,p_work_date:d})||[];}catch(overlayError){state.workingMembers=[];console.warn('[FIX15Q] Working member overlay unavailable:',overlayError);toast('โหลดสมาชิกประจำได้แล้ว แต่ข้อมูลยืมตัวของทีมยังโหลดไม่สำเร็จ','warning');}
-      state.initialMembership=new Set(state.members.filter(r=>r.is_current_member).map(r=>String(r.emp_code)));state.selected=new Set(state.initialMembership);state.membershipLeftPicked.clear();state.membershipRightPicked.clear();state.membershipPreview=null;renderMemberList();$('teamMembershipMetaV61524')&&($('teamMembershipMetaV61524').textContent=`${catLabel(state.activeTeam.team_category)} • ตรวจสถานะสมาชิก ณ วันที่มีผล ${fmtDate(d)} • เลือกซ้าย → ย้ายเข้าขวา`);renderMembershipPreview();
-    }catch(e){toast(human(e),'error');}finally{app()?.hideLoading?.();}
+      if(!d)throw new Error('กรุณาเลือกวันที่มีผล');
+      const [members,scope,working]=await Promise.all([
+        membershipPagedRpc('ta_get_team_membership_candidates_v61524',{p_team_id:team,p_effective_date:d},current),
+        membershipPagedRpc('ta_get_team_membership_scope_r3',{p_team_id:team,p_effective_date:d},current),
+        rpc('ta_get_team_working_members_v61529f15q',{p_team_id:team,p_work_date:d})
+      ]);
+      if(!current())return;
+      if(!Array.isArray(working))throw new Error('TEAM_WORKING_MEMBERS_INVALID_RESPONSE');
+      if(working.length>=1000)throw new Error('TEAM_WORKING_MEMBERS_POSSIBLY_TRUNCATED');
+      const visible=new Set(scope.map(r=>String(r.emp_code))); const initial=new Set(members.filter(r=>r.is_current_member===true).map(r=>String(r.emp_code)));
+      const permanent=working.filter(r=>['PERMANENT','PERMANENT_BORROWED_OUT'].includes(String(r.member_kind||'').toUpperCase()));
+      if(permanent.some(r=>!initial.has(String(r.emp_code))||!visible.has(String(r.emp_code)))||[...initial].some(c=>!permanent.some(r=>String(r.emp_code)===c)))throw new Error('TEAM_MEMBERSHIP_CONTEXT_MISMATCH: รายชื่อสมาชิกประจำหรือ Scope ไม่ตรงกัน');
+      state.members=members;state.membershipScopeRows=scope;state.workingMembers=working;state.initialMembership=initial;state.selected=new Set(initial);state.membershipLoading=false;renderMembershipOrgPicker();renderMemberList();
+      $('teamMembershipMetaV61524')&&($('teamMembershipMetaV61524').textContent=`${catLabel(state.activeTeam.team_category)} • Scope ${scope.length.toLocaleString('th-TH')} คน • วันที่ ${fmtDate(d)} • เลือกได้เฉพาะผู้ผ่านเงื่อนไขทีม`);renderMembershipPreview();
+    }catch(e){if(!current())return;state.membershipLoading=false;state.membershipError='โหลดข้อมูลไม่สำเร็จ: '+human(e)+' · กรุณาปิดแล้วเปิดใหม่';renderMemberList();renderMembershipPreview();toast(human(e),'error');}
   }
   async function saveMembership(){
-    if(!state.activeTeam||!membershipHasChanges())return toast('ยังไม่มีการเปลี่ยนแปลงสมาชิกทีม','warning');
-    if(state.membershipPreview?.allowed!==true)return toast('กรุณาตรวจ Impact Preview ก่อนบันทึก','warning');
-    const d=$('teamMembershipEffectiveV61524')?.value;if(!d)return;const chg=membershipChangeCounts();
-    const ok=await window.tcConfirm?.({title:'ยืนยันการเปลี่ยนสมาชิกทีม',message:[`ทีม: ${state.activeTeam.team_name}`,`Team Code: ${state.activeTeam.team_code}`,`สมาชิก: ${state.initialMembership.size} → ${state.selected.size} คน`,`เพิ่มเข้า: ${chg.added} คน · นำออก: ${chg.removed} คน`,`วันที่มีผล: ${fmtDate(d)}`].join('\n'),confirmText:'บันทึกสมาชิกทีม',tone:'primary'});if(!ok)return;
-    try{app()?.showLoading?.('กำลังบันทึกสมาชิกทีม...');await rpc('ta_set_team_members_v61524',{p_team_id:state.activeTeam.team_id,p_emp_codes:[...state.selected],p_effective_from:d,p_note:$('teamMembershipNoteV61524')?.value?.trim()||null});toast('บันทึกสมาชิกทีมเรียบร้อย','success');closeMembership();await load();}catch(e){toast(human(e),'error');}finally{app()?.hideLoading?.();}
+    if(state.membershipLoading||state.membershipSaving||state.membershipError||!state.activeTeam||!membershipHasChanges())return;
+    const key=membershipKey();if(state.membershipPreview?.allowed!==true||state.membershipPreviewKey!==key)return toast('กรุณาตรวจ Impact Preview ก่อนบันทึก','warning');
+    const d=$('teamMembershipEffectiveV61524')?.value;if(!d)return;const chg=membershipChangeCounts(),team=state.activeTeam, codes=[...state.selected],note=$('teamMembershipNoteV61524')?.value?.trim()||null;
+    const ok=await window.tcConfirm?.({title:'ยืนยันการเปลี่ยนสมาชิกทีม',message:[`ทีม: ${team.team_name}`,`Team Code: ${team.team_code}`,`สมาชิก: ${state.initialMembership.size} → ${state.selected.size} คน`,`เพิ่มเข้า: ${chg.added} คน · นำออก: ${chg.removed} คน`,`วันที่มีผล: ${fmtDate(d)}`].join('\n'),confirmText:'บันทึกสมาชิกทีม',tone:'primary'});if(!ok)return;
+    if(state.membershipLoading||state.membershipSaving||state.membershipError||key!==membershipKey()||state.membershipPreviewKey!==key||state.membershipPreview?.allowed!==true||note!==($('teamMembershipNoteV61524')?.value?.trim()||null))return toast('รายการเปลี่ยนแปลง กรุณายืนยันอีกครั้ง','warning');
+    state.membershipSaving=true;syncMembershipTransferControls();
+    try{app()?.showLoading?.('กำลังบันทึกสมาชิกทีม...');await rpc('ta_set_team_members_v61524',{p_team_id:team.team_id,p_emp_codes:codes,p_effective_from:d,p_note:note});toast('บันทึกสมาชิกทีมเรียบร้อย','success');state.membershipSaving=false;closeMembership();await load();}catch(e){toast(human(e),'error');state.membershipPreview=null;state.membershipPreviewKey=null;}finally{state.membershipSaving=false;app()?.hideLoading?.();if(state.activeTeam){syncMembershipTransferControls();scheduleMembershipPreview();}}
   }
 
   function opStateLabel(v){const t=String(v||'').toUpperCase();return t==='CAR_NEEDS_TEAM'?'รถยนต์ • ยังไม่มีทีม':t==='MOTORCYCLE_NO_TEAM'?'มอเตอร์ไซค์ • ยังไม่มีทีม':t==='SUPPORT_NEEDS_TEAM'?'สนับสนุน • ยังไม่มีทีม':t==='READY'?'พร้อมใช้งาน':'รอ Manager กำหนดรูปแบบ';}
@@ -45214,7 +45283,7 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
     $('teamEnforcementRefreshV61525')?.addEventListener('click',()=>loadEnforcement());$('teamEnforcementToggleV61525')?.addEventListener('click',toggleEnforcement);$('teamNextActionBtnV61528')?.addEventListener('click',handleNextAction);$('teamQuickClassifyV61529F1')?.addEventListener('click',()=>openOperationalProfile('UNCLASSIFIED',{mode:'ASSIGN'}));$('teamQuickCreateV61529F1')?.addEventListener('click',openCreate);$('teamQuickPeopleV61529F1')?.addEventListener('click',()=>setTab('PEOPLE'));$('teamQuickEnforcementV61529F1')?.addEventListener('click',()=>{setTab('OVERVIEW');$('teamEnforcementStatusV61525')?.scrollIntoView({behavior:'smooth',block:'center'});});
     $('teamEnforcementEffectiveV61529')?.addEventListener('change',loadEnforcementModal);$('teamEnforcementOrgV61529')?.addEventListener('change',loadEnforcementModal);$('teamEnforcementActionV61529')?.addEventListener('change',()=>{state.enforcementSelected.clear();const f=$('teamEnforcementTeamStatusV61529');if(f)f.value=enforcementAction()==='ENABLE'?'READY':'ENABLED';renderEnforcementModal();});$('teamEnforcementTeamStatusV61529')?.addEventListener('change',renderEnforcementModal);$('teamEnforcementSelectReadyV61529')?.addEventListener('click',selectReadyEnforcementTeams);$('teamEnforcementNoteV61529')?.addEventListener('input',renderEnforcementModal);$('teamEnforcementApplyV61529')?.addEventListener('click',applyEnforcementScope);
     $('teamOperationalEffectiveFixOpenV616AZ')?.addEventListener('click',()=>{setTab('HISTORY');setTimeout(()=>{$('teamEmployeeTimelineSearchV616AY')?.focus();$('teamEmployeeTimelineSearchV616AY')?.scrollIntoView?.({behavior:'smooth',block:'center'});},80);});$('teamOperationalProfileOpenV61527')?.addEventListener('click',()=>openOperationalProfile('UNCLASSIFIED',{mode:'ASSIGN'}));$('teamOperationalProfileOpenPeopleV61528')?.addEventListener('click',()=>openOperationalProfile('UNCLASSIFIED',{mode:'ASSIGN'}));document.querySelectorAll('[data-operational-mode-v61529f5]').forEach(btn=>btn.addEventListener('click',()=>setOperationalMode(btn.dataset.operationalModeV61529f5)));$('teamOperationalOrgAllMin1')?.addEventListener('change',e=>{for(const b of $('teamOperationalOrgListMin1')?.querySelectorAll('input[type=checkbox]')||[])b.checked=e.target.checked;syncOperationalOrgCheckboxes();});$('teamOperationalOrgListMin1')?.addEventListener('change',syncOperationalOrgCheckboxes);$('teamOperationalOrgApplyMin1')?.addEventListener('click',applyOperationalOrgPicker);$('teamOperationalProfileEffectiveV61527')?.addEventListener('change',async()=>{validateOperationalEffectiveDate({autoCorrect:true,showToast:true});state.opPreview=null;await loadOpPool();});$('teamOperationalProfileShowV61527')?.addEventListener('change',()=>{renderOperationalTargetTypeOptions();loadOpPool();});$('teamOperationalProfileTargetV61527')?.addEventListener('change',()=>{clearOperationalSelection();renderOpTeamOptions();});$('teamOperationalProfileTeamV61527')?.addEventListener('change',()=>{clearOperationalSelection();renderOpPool();scheduleOperationalPreview();});$('teamOperationalProfileSearchBtnV61527')?.addEventListener('click',renderOpPool);$('teamOperationalProfileSearchV61527')?.addEventListener('input',renderOpPool);$('teamOperationalProfileSearchV61527')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();renderOpPool();}});$('teamOperationalProfileSelectAllLeftV61528F2')?.addEventListener('click',selectAllOperationalLeft);$('teamOperationalProfileMoveRightV61528F2')?.addEventListener('click',moveOperationalRight);$('teamOperationalProfileMoveLeftV61528F2')?.addEventListener('click',moveOperationalLeft);$('teamOperationalProfileNoteV61527')?.addEventListener('input',renderOperationalPreview);$('teamOperationalProfileSaveV61527')?.addEventListener('click',saveOperational);
-    $('teamMembershipEffectiveV61524')?.addEventListener('change',loadMembershipCandidates);$('teamMembershipSearchV61524')?.addEventListener('input',renderMemberList);$('teamMembershipSourceFilterV61528F1')?.addEventListener('change',renderMemberList);$('teamMembershipMoveRightV61528F1')?.addEventListener('click',moveMembershipRight);$('teamMembershipMoveLeftV61528F1')?.addEventListener('click',moveMembershipLeft);$('teamMembershipSelectAllLeftV61528F1')?.addEventListener('click',selectAllMembershipLeft);$('teamMembershipSaveV61524')?.addEventListener('click',saveMembership);
+    $('teamMembershipOrgAllR1')?.addEventListener('change',e=>{for(const b of $('teamMembershipOrgListR1')?.querySelectorAll('input')||[])b.checked=e.target.checked;syncMembershipOrgPicker();renderMemberList();});$('teamMembershipOrgListR1')?.addEventListener('change',()=>{syncMembershipOrgPicker();renderMemberList();});$('teamMembershipEffectiveV61524')?.addEventListener('change',loadMembershipCandidates);$('teamMembershipSearchV61524')?.addEventListener('input',renderMemberList);$('teamMembershipSourceFilterV61528F1')?.addEventListener('change',renderMemberList);$('teamMembershipMoveRightV61528F1')?.addEventListener('click',moveMembershipRight);$('teamMembershipMoveLeftV61528F1')?.addEventListener('click',moveMembershipLeft);$('teamMembershipSelectAllLeftV61528F1')?.addEventListener('click',selectAllMembershipLeft);$('teamMembershipSaveV61524')?.addEventListener('click',saveMembership);
     $('teamClosureSelectAllV61529F12')?.addEventListener('click',selectAllClosureMembers);$('teamClosureBulkTargetV61529F12')?.addEventListener('change',()=>{const b=$('teamClosureApplyBulkV61529F12');if(b)b.disabled=state.closurePicked.size===0||!$('teamClosureBulkTargetV61529F12')?.value;});$('teamClosureApplyBulkV61529F12')?.addEventListener('click',applyClosureBulkTarget);$('teamClosureReasonV61529F12')?.addEventListener('input',renderTeamClosure);$('teamClosureConfirmV61529F12')?.addEventListener('click',confirmTeamClosure);
     $('teamMasterAuditRefreshV61523')?.addEventListener('click',loadAudit);$('teamEmployeeTimelineRefreshV616AY')?.addEventListener('click',()=>loadEmployeeTimelineV616AY());$('teamEmployeeTimelineLoadV616AY')?.addEventListener('click',()=>loadEmployeeTimelineV616AY());$('teamEmployeeTimelineSearchV616AY')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();loadEmployeeTimelineV616AY();}});$('teamEffectiveCorrectionNewV616AY')?.addEventListener('change',previewEffectiveCorrectionV616AY);$('teamEffectiveCorrectionReasonV616AY')?.addEventListener('input',()=>{const p=state.effectiveCorrectionPreview,reason=$('teamEffectiveCorrectionReasonV616AY')?.value?.trim()||'';$('teamEffectiveCorrectionSaveV616AY')&&($('teamEffectiveCorrectionSaveV616AY').disabled=!(p?.allowed===true&&reason.length>=3));});$('teamEffectiveCorrectionSaveV616AY')?.addEventListener('click',saveEffectiveCorrectionV616AY);$('teamChangeRefreshV61528')?.addEventListener('click',loadChangeInbox);$('teamChangeStatusV61528')?.addEventListener('change',loadChangeInbox);$('teamBrowserNotificationV61528')?.addEventListener('click',enableBrowserNotification);
     document.addEventListener('change',e=>{const l=e.target.closest('[data-team-membership-left-check-v61528f1]');if(l){const c=String(l.dataset.teamMembershipLeftCheckV61528f1);l.checked?state.membershipLeftPicked.add(c):state.membershipLeftPicked.delete(c);renderMemberList();return;}const r=e.target.closest('[data-team-membership-right-check-v61528f1]');if(r){const c=String(r.dataset.teamMembershipRightCheckV61528f1);r.checked?state.membershipRightPicked.add(c):state.membershipRightPicked.delete(c);renderMemberList();return;}const ol=e.target.closest('[data-operational-profile-left-check-v61528f2]');if(ol){const c=String(ol.dataset.operationalProfileLeftCheckV61528f2);ol.checked?state.opLeftPicked.add(c):state.opLeftPicked.delete(c);renderOpPool();return;}const or=e.target.closest('[data-operational-profile-right-check-v61528f2]');if(or){const c=String(or.dataset.operationalProfileRightCheckV61528f2);or.checked?state.opRightPicked.add(c):state.opRightPicked.delete(c);renderOpPool();return;}const cc=e.target.closest('[data-team-closure-member-check-v61529f12]');if(cc){const c=String(cc.dataset.teamClosureMemberCheckV61529f12);cc.checked?state.closurePicked.add(c):state.closurePicked.delete(c);renderTeamClosure();return;}const ct=e.target.closest('[data-team-closure-target-v61529f12]');if(ct){const c=String(ct.dataset.teamClosureTargetV61529f12),v=ct.value;if(!v)state.closureMoves.delete(c);else if(v==='__NONE__')state.closureMoves.set(c,null);else state.closureMoves.set(c,v);renderTeamClosure();scheduleClosurePreview();return;}const en=e.target.closest('[data-enforcement-team-check-v61529]');if(en){const c=String(en.dataset.enforcementTeamCheckV61529);en.checked?state.enforcementSelected.add(c):state.enforcementSelected.delete(c);renderEnforcementModal();return;}});
@@ -45228,8 +45297,8 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
       if(e.target.closest('[data-team-master-close-v61523]')){closeCreate();return;}if(e.target.closest('[data-team-membership-close-v61524]')){closeMembership();return;}if(e.target.closest('[data-operational-profile-close-v61527]')){closeOperationalProfile();return;}if(e.target.closest('.nav-item[data-page="team-master"]'))setTimeout(load,0);
     });
     document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeCreate();closeMembership();closeOperationalProfile();closeEnforcementRollout();closeTeamClosure();closeEffectiveCorrectionV616AY();}});
-    document.addEventListener('timeclock:effective-role-changed',()=>{syncNav();if(document.querySelector('#page-team-master.active'))setTimeout(load,0);});window.addEventListener('ta:session-ready',()=>{syncNav();if(document.querySelector('#page-team-master.active'))setTimeout(load,0);});
-    window.addEventListener('timeclock:auth-signed-out',()=>{stopChangeRealtime();});
+    document.addEventListener('timeclock:effective-role-changed',()=>{closeMembership();syncNav();if(document.querySelector('#page-team-master.active'))setTimeout(load,0);});window.addEventListener('ta:session-ready',()=>{syncNav();if(document.querySelector('#page-team-master.active'))setTimeout(load,0);});
+    window.addEventListener('timeclock:auth-signed-out',()=>{closeMembership();stopChangeRealtime();});
     window.addEventListener('timeclock:auth-refreshed',()=>{if(document.querySelector('#page-team-master.active')&&allowedRole()){stopChangeRealtime();setTimeout(()=>{setupChangeRealtime();loadChangeInbox();},50);}});
   }
   window.TimeClockTeamMasterV61524={load,openCreate,openMembership,openOperationalProfileV61527:openOperationalProfile,openTeamClosure,loadRuntimeDiagnostic,version:VERSION,state};
