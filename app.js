@@ -2306,6 +2306,8 @@ window.tcIsDayShiftCode = value =>
     }
 
     function attendanceMonthReadinessR1(r) {
+      // R11: never infer absence from missing punches when the server holds evaluation.
+      if([r?.calculation_status,r?.display_status,r?.attendance_policy_status].some(x=>String(x||"").toUpperCase()==="COVERAGE_UNKNOWN")) return "COVERAGE_UNKNOWN";
       if(!r?._tc_month_view) return null;
       if(!r._tc_month_meta || r._tc_calendar_gap) return "COVERAGE_UNKNOWN";
       const date=String(r.work_date||"").slice(0,10), today=r._tc_today_bkk;
@@ -44658,6 +44660,7 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
   }
   function renderMembershipOrgPicker(){
     const box=$('teamMembershipOrgListR1');if(!box)return;
+    const picker=$('teamMembershipOrgPickerR1');if(picker)picker.open=false;
     const orgs=new Map();for(const r of membershipVisiblePool())orgs.set(membershipOrgKey(r),[r.org_code,r.org_name||r.department].filter(Boolean).join(' · ')||'ไม่ระบุหน่วยงาน');
     box.innerHTML=[...orgs.entries()].sort((a,b)=>a[1].localeCompare(b[1],'th')).map(([id,name])=>`<label><input type="checkbox" data-membership-org-r1="${esc(id)}" checked/> ${esc(name)}</label>`).join('');
     const all=$('teamMembershipOrgAllR1');if(all){all.checked=true;all.indeterminate=false;}
@@ -44683,7 +44686,7 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
       if(f==='OTHER_TEAM'&&(!cur||cur===String(state.activeTeam?.team_code||'')))return false;
       if(f==='REMOVED'&&!wasHere)return false;
       return true;
-    });
+    }).sort((a,b)=>Number(b._membershipEligible)-Number(a._membershipEligible)||String(a.emp_code).localeCompare(String(b.emp_code),'th'));
   }
   function membershipTargetRows(){
     const map=new Map(state.members.map(r=>[String(r.emp_code),r]));
@@ -44722,7 +44725,7 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
     const all=$('teamMembershipSelectAllLeftV61528F1');if(all)all.disabled=busy||!src.some(r=>r._membershipEligible);
     const save=$('teamMembershipSaveV61524');if(save)save.disabled=busy||!chg.changed||state.membershipPreview?.allowed!==true||state.membershipPreviewKey!==membershipKey();
     const effective=$('teamMembershipEffectiveV61524');if(effective)effective.disabled=state.membershipSaving;
-    $('teamMembershipSourceCountV61528F1')&&($('teamMembershipSourceCountV61528F1').textContent=`${src.length.toLocaleString('th-TH')} คน · เลือกได้ ${src.filter(r=>r._membershipEligible).length} คน${String($('teamMembershipSearchV61524')?.value||'').trim()?` · พบในทีมขวา ${target.filter(r=>membershipRowSearchMatch(r,String($('teamMembershipSearchV61524')?.value||'').trim().toLowerCase())).length} คน`:''}`);
+    $('teamMembershipSourceCountV61528F1')&&($('teamMembershipSourceCountV61528F1').textContent=`แสดง ${src.length.toLocaleString('th-TH')} คน · ผ่านเงื่อนไข ${src.filter(r=>r._membershipEligible).length} คน${String($('teamMembershipSearchV61524')?.value||'').trim()?` · พบในทีมขวา ${target.filter(r=>membershipRowSearchMatch(r,String($('teamMembershipSearchV61524')?.value||'').trim().toLowerCase())).length} คน`:''}`);
     $('teamMembershipTargetCountV61528F1')&&($('teamMembershipTargetCountV61528F1').textContent=`${target.length.toLocaleString('th-TH')} คน`);
     const borrowedIn=membershipBorrowInRowsV61529F15Q().length,workingCount=membershipWorkingCountV61529F15Q();
     $('teamMembershipCurrentV61528F1')&&($('teamMembershipCurrentV61528F1').textContent=`${state.initialMembership.size.toLocaleString('th-TH')} คน`);
@@ -44734,6 +44737,14 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
     const strip=$('teamMembershipChangeStripV61528F1');if(strip){const nodes=strip.querySelectorAll('strong');if(nodes[0])nodes[0].textContent=chg.added;if(nodes[1])nodes[1].textContent=chg.removed;if(nodes[2])nodes[2].textContent=!chg.changed?'ยังไม่เปลี่ยน':state.membershipPreview?(state.membershipPreview.allowed?'ผ่าน':'ต้องแก้ไข'):'กำลังตรวจ';strip.classList.toggle('ok',chg.changed&&state.membershipPreview?.allowed===true);strip.classList.toggle('blocked',chg.changed&&state.membershipPreview?.allowed===false);}
     const foot=$('teamMembershipFooterStatusV61528F1');if(foot){if(!chg.changed)foot.textContent='ยังไม่มีการเปลี่ยนแปลง';else if(!state.membershipPreview)foot.textContent='กำลังตรวจผลกระทบ...';else foot.textContent=state.membershipPreview.allowed?'✓ พร้อมบันทึก':'! ยังบันทึกไม่ได้ — ตรวจ Impact Preview';}
   }
+  function membershipReadOnlyReasonR7(r){
+    const type=String(r.operational_type||r.car_category||'UNCLASSIFIED').toUpperCase();
+    const teamType=String(state.activeTeam?.team_category||'').toUpperCase();
+    if(['CAR','MOTORCYCLE','SUPPORT'].includes(type)&&['CAR','MOTORCYCLE','SUPPORT'].includes(teamType)&&type!==teamType)
+      return 'ดูได้เท่านั้น · รูปแบบต่างจากทีมนี้ ('+catLabel(type)+')';
+    if(type==='UNCLASSIFIED')return 'ดูได้เท่านั้น · ไม่พบรูปแบบที่รองรับ';
+    return 'ดูได้เท่านั้น · ไม่ผ่านเงื่อนไขจัดสมาชิก';
+  }
   function renderMemberList(){
     const left=$('teamMembershipListV61524'),right=$('teamMembershipTargetListV61528F1');if(!left||!right)return;
     if(state.membershipLoading||state.membershipError){left.innerHTML=`<div class="fc-empty">${esc(state.membershipError||'กำลังโหลดพนักงานทั้งหมดใน Scope...')}</div>`;right.innerHTML='<div class="fc-empty">ยังไม่พร้อมจัดสมาชิก</div>';syncMembershipTransferControls();const borrowBox=$('teamMembershipBorrowListV61529F15Q');if(borrowBox)borrowBox.innerHTML=`<div class="team-borrow-overlay-empty-v61529f15q">${state.membershipError?'ยังไม่สามารถยืนยันข้อมูลยืมตัว':'กำลังโหลดข้อมูลยืมตัว...'}</div>`;for(const id of ['teamMembershipSourceCountV61528F1','teamMembershipTargetCountV61528F1','teamMembershipCurrentV61528F1','teamMembershipBorrowedInV61529F15Q','teamMembershipWorkingNowV61529F15Q','teamMembershipSelectedV61524','teamMembershipCapacityV61528F1','teamMembershipBorrowCountV61529F15Q']){const el=$(id);if(el)el.textContent='—';}return;}
@@ -44743,7 +44754,7 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
     state.membershipRightPicked=new Set([...state.membershipRightPicked].filter(c=>target.some(r=>String(r.emp_code)===String(c))));
     left.innerHTML=rows.length?rows.map(r=>{
       const code=String(r.emp_code),wasHere=state.initialMembership.has(code),cur=String(r.current_team_code||'');
-      const origin=!r._membershipEligible?'ดูได้เท่านั้น · ไม่ผ่านเงื่อนไขเข้าทีมนี้':wasHere?'นำออกจากทีมนี้':cur&&cur!==String(state.activeTeam?.team_code||'')?`อยู่ทีม ${cur}`:'ยังไม่มีทีม';
+      const origin=!r._membershipEligible?membershipReadOnlyReasonR7(r):wasHere?'นำออกจากทีมนี้':cur&&cur!==String(state.activeTeam?.team_code||'')?`อยู่ทีม ${cur}`:'ยังไม่มีทีม';
       const originCls=wasHere?'removed':cur?'other':'none';
       return `<label class="team-transfer-row-v61528f1 ${state.membershipLeftPicked.has(code)?'picked':''}"><input type="checkbox" data-team-membership-left-check-v61528f1="${esc(code)}" ${state.membershipLeftPicked.has(code)?'checked':''} ${!r._membershipEligible||state.membershipSaving?'disabled':''}/><div class="team-transfer-person-v61528f1"><strong>${esc(code)} · ${esc(r.full_name||'-')}</strong><span>${esc(memberSubline(r))}</span><span>${esc([r.org_code,r.org_name||r.department].filter(Boolean).join(' · ')||'ไม่ระบุหน่วยงาน')}</span><small class="origin ${originCls}">${esc(origin)}</small>${!r._membershipEligible&&cur?`<small>${esc(cur)}</small>`:''}</div></label>`;
     }).join(''):'<div class="fc-empty">ไม่พบพนักงานตามตัวกรอง</div>';
