@@ -22125,7 +22125,11 @@ console.info("[TimeClock] FIX16BS Acting Manager Admin Center shortcut active");
   function setDebug(name,ms,rows,status,msg){ if(!$("devLastRpc"))return; $("devLastRpc").textContent=name||"-"; $("devExecTime").textContent=ms==null?"-":`${Math.round(ms)} ms`; $("devRows").textContent=rows==null?"-":rows; $("devStatus").textContent=status; $("devMessage").textContent=msg||"-"; $("devConsoleSummary").textContent=`${status} • ${name}`; }
   function instrumentClient(client){
     if(!client||client.__taInstrumented)return; client.__taInstrumented=true; const original=client.rpc.bind(client);
-    client.rpc=async function(name,args,opts){ const t=performance.now(); try{const res=await original(name,args,opts); const rows=Array.isArray(res.data)?res.data.length:(res.data?1:0); setDebug(name,performance.now()-t,rows,res.error?"Error":"Success",res.error?.message||"เรียก RPC สำเร็จ"); return res;}catch(e){setDebug(name,performance.now()-t,0,"Exception",e.message);throw e;} };
+    // TEAM SCOPE R4: configure the native PostgREST builder before awaiting it.
+    // Keep the existing Promise-returning rpc contract for every other screen.
+    const runRpc=async function(name,args,opts,configure){ const t=performance.now(); try{const builder=original(name,args,opts);const res=await (configure?configure(builder):builder); const rows=Array.isArray(res.data)?res.data.length:(res.data?1:0); setDebug(name,performance.now()-t,rows,res.error?"Error":"Success",res.error?.message||"เรียก RPC สำเร็จ"); return res;}catch(e){setDebug(name,performance.now()-t,0,"Exception",e.message);throw e;} };
+    client.rpc=async function(name,args,opts){return runRpc(name,args,opts);};
+    client.__taRpcQueryR4=function(name,args,configure){return runRpc(name,args,undefined,configure);};
   }
   function bind(){
     qsa("[data-settings-tab]").forEach(b=>b.addEventListener("click",()=>{qsa("[data-settings-tab]").forEach(x=>x.classList.toggle("active",x===b));qsa("[data-settings-panel]").forEach(x=>x.classList.toggle("active",x.dataset.settingsPanel===b.dataset.settingsTab));}));
@@ -44732,7 +44736,7 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
   }
   function renderMemberList(){
     const left=$('teamMembershipListV61524'),right=$('teamMembershipTargetListV61528F1');if(!left||!right)return;
-    if(state.membershipLoading||state.membershipError){left.innerHTML=`<div class="fc-empty">${esc(state.membershipError||'กำลังโหลดพนักงานทั้งหมดใน Scope...')}</div>`;right.innerHTML='<div class="fc-empty">ยังไม่พร้อมจัดสมาชิก</div>';syncMembershipTransferControls();return;}
+    if(state.membershipLoading||state.membershipError){left.innerHTML=`<div class="fc-empty">${esc(state.membershipError||'กำลังโหลดพนักงานทั้งหมดใน Scope...')}</div>`;right.innerHTML='<div class="fc-empty">ยังไม่พร้อมจัดสมาชิก</div>';syncMembershipTransferControls();const borrowBox=$('teamMembershipBorrowListV61529F15Q');if(borrowBox)borrowBox.innerHTML=`<div class="team-borrow-overlay-empty-v61529f15q">${state.membershipError?'ยังไม่สามารถยืนยันข้อมูลยืมตัว':'กำลังโหลดข้อมูลยืมตัว...'}</div>`;for(const id of ['teamMembershipSourceCountV61528F1','teamMembershipTargetCountV61528F1','teamMembershipCurrentV61528F1','teamMembershipBorrowedInV61529F15Q','teamMembershipWorkingNowV61529F15Q','teamMembershipSelectedV61524','teamMembershipCapacityV61528F1','teamMembershipBorrowCountV61529F15Q']){const el=$(id);if(el)el.textContent='—';}return;}
     const rows=membershipSourceRows(),target=membershipTargetRows();
     // keep only picks that are still visible / valid
     state.membershipLeftPicked=new Set([...state.membershipLeftPicked].filter(c=>rows.some(r=>r._membershipEligible&&String(r.emp_code)===String(c))));
@@ -44828,7 +44832,13 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
     const client=app()?.state?.client,rows=[],seen=new Set(),size=500;
     for(let offset=0;offset<50000;offset+=size){
       if(!isCurrent())return [];
-      const {data,error}=await client.rpc(name,args).order('emp_code',{ascending:true}).range(offset,offset+size-1);
+      const configure=builder=>builder.order('emp_code',{ascending:true}).range(offset,offset+size-1);
+      const fetchPage=()=>typeof client.__taRpcQueryR4==='function'?client.__taRpcQueryR4(name,args,configure):configure(client.rpc(name,args));
+      let result=await fetchPage();
+      if(!isCurrent())return [];
+      if(result.error&&isAuthFailure(result.error)){await ensureFreshSession(true);if(!isCurrent())return [];result=await fetchPage();}
+      if(!isCurrent())return [];
+      const {data,error}=result;
       if(error)throw error;if(!Array.isArray(data))throw new Error('TEAM_SCOPE_INVALID_RESPONSE: '+name);
       for(const row of data){const code=String(row.emp_code||'').trim();if(!code||seen.has(code))throw new Error('TEAM_SCOPE_DUPLICATE_OR_UNSTABLE_PAGE: '+name);seen.add(code);rows.push({...row,emp_code:code});}
       if(data.length<size)return rows;
