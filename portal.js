@@ -1594,6 +1594,10 @@
       return certificationStateCacheV61509.get(key);
     }
 
+    certificationStateCacheV61509.delete(key);
+    if ($("portalRequestType")?.value==="TIME_ISSUE" && $("portalRequestDate")?.value===key) {
+      refreshTimeCertificationSubmitStateV61500();
+    }
     try{
       const state=await rpc(
         "ta_portal_get_time_certification_state_v61509",
@@ -1643,8 +1647,7 @@
       : null;
     const certPeriodBlocked=
       type==="TIME_ISSUE"
-      && certState
-      && certState.allowed===false;
+      && certState?.allowed!==true;
     const addDayoffBlocked=
       type==="DAYOFF_SWAP"
       && dayoffRequestModeV61505()==="ADD_DAYOFF"
@@ -1670,7 +1673,7 @@
       btn.title=timeBlocked
         ?"วันหยุด วันนักขัตฤกษ์ และวันลา ไม่สามารถขอรับรองเวลาได้"
         :certPeriodBlocked
-          ?(certificationStateMessageV61509(certState)||certState.error||"รอบรับรองเวลาไม่เปิดใช้งาน")
+          ?(certState ? (certificationStateMessageV61509(certState)||certState.error||"รอบรับรองเวลาไม่เปิดใช้งาน") : "กำลังตรวจสอบรอบรับรองเวลา")
         :addDayoffBlocked
           ?"โควต้าวันหยุดที่สามารถขอเพิ่มได้เป็น 0"
           :dayoffDateBlocked
@@ -1833,10 +1836,10 @@
         {force:true}
       );
 
-      if(certState&&certState.allowed===false){
+      if(certState?.allowed!==true){
         return toast(
           certificationStateMessageV61509(certState)
-          || certState.error
+          || certState?.error
           || "รอบรับรองเวลาไม่เปิดใช้งาน",
           "warning"
         );

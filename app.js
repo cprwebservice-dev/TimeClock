@@ -3123,6 +3123,19 @@ window.tcIsDayShiftCode = value =>
     // this idempotently for alternate loading order.
     applyProductionLoginUiR1();
 
+    // A new principal requires a new document: all module-local data and
+    // in-flight rendering from the previous authenticated user are discarded.
+    let authSessionResetPendingR37 = false;
+    function resetAuthenticatedDocumentR37() {
+      if (authSessionResetPendingR37) return;
+      authSessionResetPendingR37 = true;
+      state.profile = null;
+      window.__tcProfileReadyKey = '';
+      document.documentElement.style.visibility = 'hidden';
+      window.dispatchEvent(new CustomEvent('timeclock:auth-signed-out'));
+      setTimeout(() => window.location.reload(), 0);
+    }
+
     function initClient() {
       const cfg = getConfig();
       if (!cfg?.url || !cfg?.key) return false;
@@ -3132,8 +3145,15 @@ window.tcIsDayShiftCode = value =>
       });
       if (window.TimeClockSettings?.instrumentClient) window.TimeClockSettings.instrumentClient(state.client);
       state.client.auth.onAuthStateChange((event, session) => {
+        const previousUserId = state.user?.id || state.profile?.user_id || state.session?.user?.id;
+        const nextUserId = session?.user?.id;
         state.session = session;
         state.user = session?.user || null;
+
+        if (previousUserId && (event === 'SIGNED_OUT' || (nextUserId && nextUserId !== previousUserId))) {
+          resetAuthenticatedDocumentR37();
+          return;
+        }
 
         // FIX15B: keep Realtime authorization synchronized with the refreshed
         // access token. Run outside the auth callback tick to avoid auth-lock
@@ -3293,7 +3313,7 @@ window.tcIsDayShiftCode = value =>
       setLoginPasswordVisibility(false);
       syncProductionConnectionButtonR1();
     }
-    function showApp() { $("loginScreen").classList.add("hidden"); $("appShell").classList.remove("hidden"); }
+    function showApp() { if (authSessionResetPendingR37) return; $("loginScreen").classList.add("hidden"); $("appShell").classList.remove("hidden"); }
 
     async function enterApp() {
       showLoading("กำลังโหลดสิทธิ์ผู้ใช้งาน...");
@@ -6660,6 +6680,8 @@ window.tcIsDayShiftCode = value =>
 
     // FIX16 DASH-LOAD-R1: single-flight overview, no speculative parallel dashboard reads.
     let dashboardFlightR1=null;
+    let dashboardFlightKeyR37='';
+    let dashboardReloadRequestedR37=false;
     function dashboardSessionR1(){return [state.client,state.user?.id||'',state.profile?.role||''];}
     function dashboardSameSessionR1(owner){const now=dashboardSessionR1();return now.every((v,i)=>v===owner[i]);}
     function dashboardKeyR1(){return JSON.stringify(dashboardManagerArgsV616EQ());}
@@ -6670,7 +6692,11 @@ window.tcIsDayShiftCode = value =>
       el.textContent=message;
     }
     function loadDashboard(){
-      if(dashboardFlightR1)return dashboardFlightR1;
+      if(dashboardFlightR1){
+        if(dashboardKeyR1()!==dashboardFlightKeyR37) dashboardReloadRequestedR37=true;
+        return dashboardFlightR1;
+      }
+      dashboardFlightKeyR37=dashboardKeyR1();
       const owner=dashboardSessionR1();
       const btn=$('loadDashboardBtn');if(btn){btn.disabled=true;btn.setAttribute('aria-busy','true');}
       const mode=$('dashboardHeatmapModeV616FG'),modeWasDisabled=mode?.disabled;if(mode)mode.disabled=true;
@@ -6679,7 +6705,13 @@ window.tcIsDayShiftCode = value =>
         state.dashboardLoadingR1=false;dashboardFlightR1=null;
         if(btn){btn.disabled=false;btn.removeAttribute('aria-busy');}
         if(mode)mode.disabled=modeWasDisabled;
-        if(state.dashboardLoadSuccessR1&&dashboardSameSessionR1(owner)&&state.currentPage==='dashboard')document.dispatchEvent(new CustomEvent('timeclock:dashboard-load-settled-r1'));
+        if(dashboardReloadRequestedR37&&dashboardSameSessionR1(owner)&&state.currentPage==='dashboard'){
+          dashboardReloadRequestedR37=false;
+          void loadDashboard();
+        }else{
+          dashboardReloadRequestedR37=false;
+          if(state.dashboardLoadSuccessR1&&dashboardSameSessionR1(owner)&&state.currentPage==='dashboard')document.dispatchEvent(new CustomEvent('timeclock:dashboard-load-settled-r1'));
+        }
       });
       return dashboardFlightR1;
     }
@@ -6696,6 +6728,7 @@ window.tcIsDayShiftCode = value =>
         mainKey=dashboardKeyR1();
 
         if (filterReadyV616EQ) {
+          dashboardFlightKeyR37=mainKey;
           const managerResponseV616EQ = await state.client.rpc(
             "ta_get_manager_dashboard_v616eq",
             dashboardManagerArgsV616EQ()
@@ -6833,7 +6866,13 @@ window.tcIsDayShiftCode = value =>
           workforce:[],teams:{},daily:[],org_comparison:[]
         });
         dashboardStatusR1('ข้อมูลภาพรวมแบบเดิม • ตรวจสอบ SQL FIX16EQ');
-      } catch (err) { if(dashboardSameSessionR1(owner)){dashboardStatusR1('โหลด Dashboard ไม่สำเร็จ • ข้อมูลเดิมไม่ใช่ผลล่าสุด • '+humanError(err));console.warn('[FIX16 DASH-LOAD-R1]',err?.code||'',err?.message||err);toast(humanError(err), "error");} }
+      } catch (err) {
+        if (err?.message === 'DASHBOARD_FILTER_CHANGED' && dashboardSameSessionR1(owner)) {
+          dashboardReloadRequestedR37 = true;
+          dashboardStatusR1('กำลังโหลด Dashboard ตามตัวกรองล่าสุด…');
+          return;
+        }
+        if(dashboardSameSessionR1(owner)){dashboardStatusR1('โหลด Dashboard ไม่สำเร็จ • ข้อมูลเดิมไม่ใช่ผลล่าสุด • '+humanError(err));console.warn('[FIX16 DASH-LOAD-R1]',err?.code||'',err?.message||err);toast(humanError(err), "error");} }
       finally { if(overlayVisible)hideLoading(); }
     }
 
@@ -6873,7 +6912,9 @@ window.tcIsDayShiftCode = value =>
         ["มาสาย 1–29 นาที", d.late_rows, "attendance"],
         ["กลับก่อน", d.early_leave_rows, "attendance"],
         ["กะที่หัวหน้างานบันทึก", d.confirmed_rows, "schedule"]
-      ].map(x => `<button class="quick-item" data-go-page="${x[2]}"><div><strong>${safe(x[0])}</strong><span> คลิกเพื่อดูรายละเอียด</span></div><span class="badge badge-blue">${formatNumber(x[1])}</span></button>`).join("");
+      ].filter(x => x[2] !== 'schedule' || ['HR_ADMIN','MANAGER'].includes(state.profile?.role)
+        || window.TimeClockTemporaryAssignmentV61529F14B?.hasActingAuthority?.() === true)
+        .map(x => `<button class="quick-item" data-go-page="${x[2]}"><div><strong>${safe(x[0])}</strong><span> คลิกเพื่อดูรายละเอียด</span></div><span class="badge badge-blue">${formatNumber(x[1])}</span></button>`).join("");
       document.dispatchEvent(new CustomEvent('timeclock:dashboard-rendered-v616h', { detail: { dashboard: d } }));
     }
 
@@ -7799,6 +7840,16 @@ window.tcIsDayShiftCode = value =>
       return attendanceTeamCompactLabelV616V(row);
     }
 
+    function attendanceOrgDisplayR37(row){
+      const home=String(row?.department||'').trim();
+      const working=canonicalOrgNameV616Q(row);
+      const team=attendanceOrgSublineV616V(row);
+      if(home&&working&&home!==working){
+        return {name: home, subline: ['ปฏิบัติงาน: '+working,team].filter(Boolean).join(' · ')};
+      }
+      return {name:home||working||'-',subline:team};
+    }
+
     function teamOptionsFromRowsV616T(rows){
       const groups=new Map();
       (rows||[]).forEach(row=>{
@@ -8244,7 +8295,7 @@ window.tcIsDayShiftCode = value =>
           <td data-att-col="work_date" class="nowrap">${formatDate(r.work_date)}</td>
           <td data-att-col="emp_code">${safe(r.emp_code)}</td>
           <td data-att-col="full_name" class="nowrap">${safe(r.full_name)}</td>
-          <td data-att-col="department"><div class="attendance-org-cell-v616u"><strong>${safe(canonicalOrgNameV616Q(r)||r.department||'-')}</strong><small class="attendance-history-team-v616bb" title="${safe(`ข้อมูล ณ วันที่ทำงาน ${formatDate(r.work_date)}`)}">${safe(attendanceOrgSublineV616V(r)||'')}</small>${(()=>{const h=attendanceHistoricalTeamLabelV616BA(r),c=attendanceCurrentTeamCompactLabelV616BB(r);return c&&c!==h?`<small class="attendance-current-team-secondary-v616bb" title="ข้อมูลประกอบ ไม่ใช้แทนประวัติ ณ วันที่ทำงาน">ปัจจุบัน: ${safe(c)}</small>`:'';})()}</div></td>
+          <td data-att-col="department"><div class="attendance-org-cell-v616u"><strong>${safe(attendanceOrgDisplayR37(r).name)}</strong><small class="attendance-history-team-v616bb" title="${safe(`ข้อมูล ณ วันที่ทำงาน ${formatDate(r.work_date)}`)}">${safe(attendanceOrgDisplayR37(r).subline)}</small>${(()=>{const h=attendanceHistoricalTeamLabelV616BA(r),c=attendanceCurrentTeamCompactLabelV616BB(r);return c&&c!==h?`<small class="attendance-current-team-secondary-v616bb" title="ข้อมูลประกอบ ไม่ใช้แทนประวัติ ณ วันที่ทำงาน">ปัจจุบัน: ${safe(c)}</small>`:'';})()}</div></td>
           <td data-att-col="zone" class="${optionalClass("zone").trim()}">${safe(r.zone || r.area)}</td>
           <td data-att-col="sub_area" class="${optionalClass("sub_area").trim()}">${safe(r.sub_area)}</td>
           <td data-att-col="pattern_code">${badge(r.pattern_code||"-","badge-blue")}</td>
@@ -10976,7 +11027,9 @@ window.tcIsDayShiftCode = value =>
     };
 
     function timeCertificationRoleV61139() {
-      return String(state.profile?._realRole || state.profile?.role || '').trim().toUpperCase();
+      const base = String(state.profile?._realRole || state.profile?.role || '').trim().toUpperCase();
+      if (base === 'VIEWER' && window.TimeClockTemporaryAssignmentV61529F14B?.hasActingAuthority?.() === true) return 'MANAGER';
+      return base;
     }
 
     function timeCertificationCanActV61139(empCode) {
@@ -11593,8 +11646,10 @@ window.tcIsDayShiftCode = value =>
       const period = await timeCertificationPeriodMetaV61139(workDate);
       const currentRole = timeCertificationRoleV61139();
       const managerPeriodClosed = timeCertificationPeriodManagerClosedV61144(period);
-      const closedForManager = currentRole === 'MANAGER' && managerPeriodClosed;
-      const hrOverride = currentRole === 'HR_ADMIN' && managerPeriodClosed;
+      const manualClosure = period?.configured && period.certification_open === false;
+      const closedForManager = !period || manualClosure || period.can_certify_attendance === false
+        || (currentRole === 'MANAGER' && managerPeriodClosed);
+      const hrOverride = currentRole === 'HR_ADMIN' && managerPeriodClosed && !closedForManager;
       const dueSoon = timeCertificationPeriodDueSoonV61144(period);
       const saveBtn = $('timeCertificationSaveBtn');
 
@@ -18202,7 +18257,16 @@ window.tcIsDayShiftCode = value =>
         "click",
         toggleLoginPasswordVisibility
       );
-      $("logoutBtn").addEventListener("click", async () => { if (state.client) await state.client.auth.signOut(); showLogin(); });
+      $("logoutBtn").addEventListener("click", async () => {
+        try {
+          if (!state.client) return;
+          const { error } = await state.client.auth.signOut();
+          if (error) throw error;
+          resetAuthenticatedDocumentR37();
+        } catch (error) {
+          toast(humanError(error), "error");
+        }
+      });
       $("configBtn")?.addEventListener("click", openProductionConnectionSettingsR1);
       qsa("[data-close-modal]").forEach(b => b.addEventListener("click", () => closeModal(b.dataset.closeModal)));
       qsa(".nav-item").forEach(b => b.addEventListener("click", () => switchPage(b.dataset.page)));
@@ -19232,7 +19296,7 @@ window.tcIsDayShiftCode = value =>
       loadScopeEmployeeOptionsV616O,
       canonicalScopeEmployeeMetaMapV616Q,
       applyCanonicalOrgMetaV616Q,
-      canonicalOrgNameV616Q,
+      canonicalOrgNameV616Q, attendanceOrgDisplayR37,
       canonicalOrgCodeV616Q,
       canonicalOrgLabelV616Q,
       canonicalOrgIdentityV616Q,
@@ -22185,12 +22249,12 @@ console.info("[TimeClock] FIX16BS Acting Manager Admin Center shortcut active");
   ];
   let selected=0,lastProfileKey="";
   const app=()=>window.TimeClockApp;
-  const role=()=>($("roleBadge")?.textContent||"VIEWER").trim();
+  const role=()=>String(app()?.state?.profile?.role || "VIEWER").toUpperCase();
   const email=()=>($("sidebarUserEmail")?.textContent||"-").trim();
   const name=()=>($("sidebarUserName")?.textContent||email()).trim();
   function go(page){const el=q(`.nav-item[data-page="${page}"]`);if(el&&!el.classList.contains("hidden"))el.click();else app()?.switchPage?.(page);closeCommand();}
 
-  function mountStatus(){if($("platformStatusbar"))return;const bar=document.createElement("div");bar.id="platformStatusbar";bar.className="platform-statusbar";bar.innerHTML=`<span id="sbConnDot" class="dot"></span><span id="sbEnv" class="status-pill">PROD</span><span id="sbRole">VIEWER</span><span id="sbEmail" class="hide-mobile">-</span><span class="status-spacer"></span><span id="sbRpc" class="hide-mobile">Supabase Ready</span><span>v${VERSION}</span>`;document.body.appendChild(bar);setInterval(()=>{if($("sbRole"))$("sbRole").textContent=role();if($("sbEmail"))$("sbEmail").textContent=email();const online=navigator.onLine;$("sbConnDot")?.classList.toggle("offline",!online);const key=`${role()}|${email()}`;if(email()!=="-"&&key!==lastProfileKey){lastProfileKey=key;document.dispatchEvent(new CustomEvent("timeclock:profile-ready",{detail:{role:role(),email:email()}}));}},700);}
+  function mountStatus(){if($("platformStatusbar"))return;const bar=document.createElement("div");bar.id="platformStatusbar";bar.className="platform-statusbar hidden";bar.hidden=true;bar.innerHTML=`<span id="sbConnDot" class="dot"></span><span id="sbEnv" class="status-pill">PROD</span><span id="sbRole">VIEWER</span><span id="sbEmail" class="hide-mobile">-</span><span class="status-spacer"></span><span id="sbRpc" class="hide-mobile">Supabase Ready</span><span>v${VERSION}</span>`;document.body.appendChild(bar);setInterval(()=>{if($("sbRole"))$("sbRole").textContent=$("roleBadge")?.textContent||role();if($("sbEmail"))$("sbEmail").textContent=email();const signedIn=Boolean(app()?.state?.user?.id && app()?.state?.profile?.is_active);bar.hidden=!signedIn;bar.classList.toggle("hidden",!signedIn);const online=navigator.onLine;$("sbConnDot")?.classList.toggle("offline",!online);const key=`${role()}|${email()}`;if(email()!=="-"&&key!==lastProfileKey){lastProfileKey=key;document.dispatchEvent(new CustomEvent("timeclock:profile-ready",{detail:{role:role(),email:email()}}));}},700);}
   function mountCommand(){if($("commandBackdrop"))return;const el=document.createElement("div");el.id="commandBackdrop";el.className="command-backdrop hidden";el.innerHTML=`<div class="command-panel"><div class="command-input-wrap"><span>⌕</span><input id="commandInput" class="command-input" placeholder="ค้นหาเมนู รหัส หรือชื่อพนักงาน..." autocomplete="off"><span class="command-kbd">ESC</span></div><div id="commandResults" class="command-results"></div></div>`;document.body.appendChild(el);el.addEventListener("click",e=>{if(e.target===el)closeCommand()});$("commandInput").addEventListener("input",renderCommand);$("commandInput").addEventListener("keydown",e=>{const items=qa(".command-item",$("commandResults"));if(e.key==="ArrowDown"){e.preventDefault();selected=Math.min(selected+1,items.length-1);renderActive(items);}else if(e.key==="ArrowUp"){e.preventDefault();selected=Math.max(selected-1,0);renderActive(items);}else if(e.key==="Enter"&&items[selected])items[selected].click();});}
   function renderActive(items){items.forEach((x,i)=>x.classList.toggle("active",i===selected));items[selected]?.scrollIntoView({block:"nearest"});}
   function employeeItems(term){if(term.length<2)return[];const raw=app()?.state?.filters?.employees||[];return raw.map(x=>typeof x==="string"?{emp_code:x,full_name:""}:x).filter(x=>`${x.emp_code||x.employee_id||x.EmployeeId||""} ${x.full_name||x.name||""}`.toLowerCase().includes(term)).slice(0,8).map(x=>({emp:String(x.emp_code||x.employee_id||x.EmployeeId||""),name:String(x.full_name||x.name||"")}));}
@@ -23291,11 +23355,12 @@ console.info("[TimeClock] FIX16BS Acting Manager Admin Center shortcut active");
 
           const punchState=app()?.attendancePolicyFlagsV61428?.(r)?.punchState;
           const rowClass=`attendance-row-v61462 status-${String(status||"normal").toLowerCase()} ${punchState?.anyPunch?"has-punch":"no-punch"}`;
+          const orgDisplay=app()?.attendanceOrgDisplayR37?.(r)||{name:r.department||"-",subline:""};
           return `<tr class="${rowClass}" data-att-key="${esc(key)}" data-att-readiness="${esc(r._tc_readiness||'')}">
             <td data-att-col="work_date" class="nowrap sticky-att-1"><div class="attendance-date-cell-v61462"><strong>${fmtDate(r.work_date)}</strong><small>${new Date(`${String(r.work_date).slice(0,10)}T00:00:00`).toLocaleDateString("th-TH",{weekday:"short"})}</small></div></td>
             <td data-att-col="emp_code" class="sticky-att-2"><strong>${esc(r.emp_code)}</strong></td>
             <td data-att-col="full_name" class="nowrap sticky-att-3" title="${esc(r.full_name||'')}">${esc(r.full_name)}</td>
-            <td data-att-col="department"><div class="attendance-org-cell-v616u" title="${esc([app()?.canonicalOrgNameV616Q?.(r)||r.department||'-',app()?.attendanceOrgSublineV616V?.(r)||''].filter(Boolean).join(' • '))}"><strong>${esc(app()?.canonicalOrgNameV616Q?.(r)||r.department||"-")}</strong><small>${esc(app()?.attendanceOrgSublineV616V?.(r)||"")}</small></div></td>
+            <td data-att-col="department"><div class="attendance-org-cell-v616u" title="${esc([orgDisplay.name,orgDisplay.subline].filter(Boolean).join(" · "))}"><strong>${esc(orgDisplay.name)}</strong><small>${esc(orgDisplay.subline||"")}</small></div></td>
             <td data-att-col="zone" class="${optionalClass("zone").trim()}">${esc(r.zone||r.area||"-")}</td>
             <td data-att-col="sub_area" class="${optionalClass("sub_area").trim()}">${esc(r.sub_area||"-")}</td>
             <td data-att-col="pattern_code"><span class="fc-badge active">${esc(r.pattern_code||"-")}</span></td>
@@ -24088,13 +24153,11 @@ console.info("[TimeClock] FIX16BS Acting Manager Admin Center shortcut active");
     const profileEmpCode = String(
       app()?.state?.profile?.emp_code || ""
     );
-    const canManageAttendance =
-      detailRole === "HR_ADMIN"
-      || (
-        detailRole === "MANAGER"
-        && String(row.emp_code) !== profileEmpCode
-      );
-    const isViewer = detailRole === "VIEWER";
+    const actingAuthority = detailRole === "VIEWER"
+      && window.TimeClockTemporaryAssignmentV61529F14B?.hasActingAuthority?.() === true;
+    const canManageAttendance = detailRole === "HR_ADMIN"
+      || ((detailRole === "MANAGER" || actingAuthority) && String(row.emp_code) !== profileEmpCode);
+    const isViewer = detailRole === "VIEWER" && !actingAuthority;
     const certificationAction =
       certification.status === "CERTIFIED"
         ? "REVOKE"
@@ -24103,11 +24166,10 @@ console.info("[TimeClock] FIX16BS Acting Manager Admin Center shortcut active");
     const attendanceSystemPeriod =
       detail?.system_period || null;
 
-    const certificationPeriodClosed =
-      detailRole === "MANAGER"
-      && attendanceSystemPeriod?.configured
-      && attendanceSystemPeriod
-        ?.can_certify_attendance === false;
+    const certificationPeriodClosed = !attendanceSystemPeriod
+      || attendanceSystemPeriod.can_certify_attendance !== true;
+    const schedulePeriodClosed = !attendanceSystemPeriod
+      || attendanceSystemPeriod.can_schedule_edit !== true;
 
     const certificationPeriodTitle =
       certificationPeriodClosed
@@ -24124,6 +24186,7 @@ console.info("[TimeClock] FIX16BS Acting Manager Admin Center shortcut active");
             ? `<button
                 class="btn btn-primary"
                 data-detail-quick-shift="${esc(detailKey)}"
+                ${schedulePeriodClosed?"disabled":""}
               >แก้ไขกะวันนี้</button>
               <button
                 class="btn btn-success ${certificationPeriodClosed?"period-action-disabled":""}"
@@ -28190,6 +28253,11 @@ ${names}${extra}
     const actingOperationalAuthorityV616K =
       window.TimeClockTemporaryAssignmentV61529F14B?.hasOperationalAuthority?.() === true;
 
+    qsa('#page-dashboard [data-go-page="schedule"]').forEach(link => {
+      const allowed = ["HR_ADMIN","MANAGER"].includes(currentRole) || actingOperationalAuthorityV616K;
+      link.classList.toggle("hidden", !allowed);
+      link.hidden = !allowed;
+    });
     managerAllowed.forEach(page => {
       const nav = document.querySelector(
         `.nav-item[data-page="${page}"]`
@@ -28220,9 +28288,11 @@ ${names}${extra}
 
     const profile = app()?.state?.profile || {};
     if ($("roleBadge")) {
-      $("roleBadge").textContent = currentRole;
+      const acting = isActingManager();
+      $("roleBadge").textContent = acting ? "VIEWER · Acting Manager" : currentRole;
+      if (acting) $("roleBadge").title = "Base Role VIEWER · Operational Manager ตาม Scope/Effective Date";
       const level = roleLevelText(profile);
-      if (level) {
+      if (level && !acting) {
         $("roleBadge").title =
           `${currentRole} • ${level} • `
           + `รหัส ${profile.emp_code || "-"}`;
@@ -37560,6 +37630,23 @@ ${names}${extra}
       );
   }
 
+  function periodActorCanManageR37(currentRole){
+    return currentRole==='MANAGER'
+      || (currentRole==='VIEWER' && window.TimeClockTemporaryAssignmentV61529F14B?.hasActingAuthority?.()===true);
+  }
+
+  function schedulePeriodBlockedR37(period,currentRole){
+    if(!period?.configured) return false;
+    if(currentRole==='HR_ADMIN') return period.schedule_open===false;
+    return periodActorCanManageR37(currentRole) && periodManagerClosed(period);
+  }
+
+  function certificationPeriodBlockedR37(period,currentRole){
+    if(!period?.configured) return false;
+    if(currentRole==='HR_ADMIN') return period.certification_open===false;
+    return periodActorCanManageR37(currentRole) && certificationPeriodManagerClosedV61144(period);
+  }
+
   function periodDueSoon(period){
     return String(period?.schedule_status || "").toUpperCase() === "DUE_SOON";
   }
@@ -37622,7 +37709,7 @@ ${names}${extra}
     loaded.dates.forEach(date=>{
       const period=loaded.statuses.get(monthKey(date));
       if(periodManagerClosed(period)) managerClosedDates.push(date);
-      if(currentRole==="MANAGER" && periodManagerClosed(period)) blockedDates.push(date);
+      if(schedulePeriodBlockedR37(period,currentRole)) blockedDates.push(date);
     });
 
     return {
@@ -37649,10 +37736,10 @@ ${names}${extra}
     }
     const deadline=formatDate(period.schedule_edit_deadline);
     const managerClosed=periodManagerClosed(period);
-    if(currentRole==="HR_ADMIN" && managerClosed){
+    if(currentRole==="HR_ADMIN"&&managerClosed&&!schedulePeriodBlockedR37(period,currentRole)){
       return `<span class="schedule-period-chip override">${esc(label)}: ปิดสำหรับ Manager • HR Admin Override • ${esc(deadline)}</span>`;
     }
-    if(currentRole==="MANAGER" && managerClosed){
+    if(schedulePeriodBlockedR37(period,currentRole)){
       return `<span class="schedule-period-chip closed">${esc(label)}: ปิดจัดกะ • ${esc(deadline)}</span>`;
     }
     if(periodDueSoon(period)){
@@ -37662,7 +37749,7 @@ ${names}${extra}
   }
 
   function applyIndividualCellPeriod(cell,period,currentRole){
-    const closed=currentRole==="MANAGER" && periodManagerClosed(period);
+    const closed=schedulePeriodBlockedR37(period,currentRole);
     const td=cell.closest("td");
 
     if(!closed){
@@ -37703,15 +37790,15 @@ ${names}${extra}
 
   function applyTeamDayPeriod(button,period,currentRole){
     const managerClosed=periodManagerClosed(period);
-    const closed=currentRole==="MANAGER" && managerClosed;
+    const closed=schedulePeriodBlockedR37(period,currentRole);
     if(!button.dataset.periodOriginalTitle) button.dataset.periodOriginalTitle=button.title||"";
     button.classList.toggle("system-period-team-closed",closed);
-    button.classList.toggle("system-period-team-override",currentRole==="HR_ADMIN"&&managerClosed);
+    button.classList.toggle("system-period-team-override",currentRole==="HR_ADMIN"&&managerClosed&&!schedulePeriodBlockedR37(period,currentRole));
     button.querySelector(".system-period-team-lock")?.remove();
     if(closed){
       button.insertAdjacentHTML("beforeend",lockIconHtml("system-period-team-lock"));
       button.title=`ปิดรอบจัดกะ • คลิกเพื่อดูรายละเอียดแบบอ่านอย่างเดียว • Deadline ${formatDate(period?.schedule_edit_deadline)}`;
-    }else if(currentRole==="HR_ADMIN"&&managerClosed){
+    }else if(currentRole==="HR_ADMIN"&&managerClosed&&!schedulePeriodBlockedR37(period,currentRole)){
       button.title=`รอบนี้ปิดสำหรับ Manager • HR Admin สามารถ Override ได้ • Deadline ${formatDate(period?.schedule_edit_deadline)}`;
     }else{
       button.title=button.dataset.periodOriginalTitle||button.title||"";
@@ -37738,10 +37825,10 @@ ${names}${extra}
     }
     const managerClosed=periodManagerClosed(period);
     const deadline=formatDate(period.schedule_edit_deadline);
-    if(currentRole==="HR_ADMIN"&&managerClosed){
+    if(currentRole==="HR_ADMIN"&&managerClosed&&!schedulePeriodBlockedR37(period,currentRole)){
       meta.className=`${meta.className.split(" ")[0]} override`;
       meta.innerHTML=`<strong>HR Admin Override</strong><span>รอบปิดสำหรับ Manager • คุณยังจัดกะได้ • Deadline ${esc(deadline)}</span>`;
-    }else if(currentRole==="MANAGER"&&managerClosed){
+    }else if(schedulePeriodBlockedR37(period,currentRole)){
       meta.className=`${meta.className.split(" ")[0]} closed`;
       meta.innerHTML=`<strong>🔒 ปิดรอบจัดกะ</strong><span>ดูข้อมูลได้อย่างเดียว • Deadline ${esc(deadline)}</span>`;
     }else if(periodDueSoon(period)){
@@ -37758,7 +37845,7 @@ ${names}${extra}
     if(!drawer||drawer.classList.contains("hidden")) return;
     const meta=ensureContextMeta("scheduleTeamDrawerNote","scheduleTeamPeriodMeta","schedule-context-period-meta team");
     setContextPeriodMeta(meta,period,"",currentRole,"Team Daily Detail");
-    const closed=currentRole==="MANAGER"&&periodManagerClosed(period);
+    const closed=schedulePeriodBlockedR37(period,currentRole);
     drawer.querySelectorAll("[data-team-assign]").forEach(button=>{
       if(!button.dataset.periodOriginalHtml) button.dataset.periodOriginalHtml=button.innerHTML;
       if(!button.dataset.periodOriginalTitle) button.dataset.periodOriginalTitle=button.title||"";
@@ -37796,9 +37883,9 @@ ${names}${extra}
     days.forEach(day=>{
       const date=day.dataset.monthDate;
       const period=statuses.get(monthKey(date));
-      const closed=currentRole==="MANAGER"&&periodManagerClosed(period);
+      const closed=schedulePeriodBlockedR37(period,currentRole);
       day.classList.toggle("system-period-month-closed",closed);
-      day.classList.toggle("system-period-month-override",currentRole==="HR_ADMIN"&&periodManagerClosed(period));
+      day.classList.toggle("system-period-month-override",currentRole==="HR_ADMIN"&&periodManagerClosed(period)&&!schedulePeriodBlockedR37(period,currentRole));
       day.querySelector(".system-period-month-lock")?.remove();
       if(closed) day.insertAdjacentHTML("afterbegin",lockIconHtml("system-period-month-lock"));
       const edit=day.querySelector("[data-employee-month-edit-date]");
@@ -37828,7 +37915,7 @@ ${names}${extra}
       }
       const hint=$("employeeMonthEditHint");
       if(hint){
-        if(currentRole==="MANAGER" && periodManagerClosed(period)){
+        if(schedulePeriodBlockedR37(period,currentRole)){
           hint.classList.remove("hidden");
           hint.textContent="รอบนี้ปิดแล้ว • ดู Overview ได้ แต่ไม่สามารถปรับกะ";
         }else{
@@ -37848,7 +37935,7 @@ ${names}${extra}
       meta=$("assignSystemPeriodMeta");
     }
     setContextPeriodMeta(meta,period,$("assignWorkDate")?.value||"",currentRole,"กำหนดกะทำงาน");
-    const closed=currentRole==="MANAGER"&&periodManagerClosed(period);
+    const closed=schedulePeriodBlockedR37(period,currentRole);
     const ids=["assignShiftCode","assignWorkTemplate","assignCustomerStart","assignCustomerEndMode","assignCustomerEnd","assignNote","assignReason","saveAssignmentBtn","deleteAssignmentBtn"];
     ids.forEach(id=>{
       const control=$(id);
@@ -37879,8 +37966,8 @@ ${names}${extra}
     }
 
     const managerClosed=certificationPeriodManagerClosedV61144(period);
-    const closed=currentRole==="MANAGER"&&managerClosed;
-    const override=currentRole==="HR_ADMIN"&&managerClosed;
+    const closed=certificationPeriodBlockedR37(period,currentRole);
+    const override=currentRole==="HR_ADMIN"&&managerClosed&&!certificationPeriodBlockedR37(period,currentRole);
     const dueSoon=certificationPeriodDueSoonV61144(period);
     const deadline=formatDate(period?.attendance_certify_deadline);
 
@@ -37938,10 +38025,10 @@ ${names}${extra}
     const managerClosed=certificationPeriodManagerClosedV61144(period);
     const deadline=formatDate(period.attendance_certify_deadline);
 
-    if(currentRole==="HR_ADMIN"&&managerClosed){
+    if(currentRole==="HR_ADMIN"&&managerClosed&&!certificationPeriodBlockedR37(period,currentRole)){
       meta.className=`${baseClass} override certification`;
       meta.innerHTML=`<strong>รับรองเวลา • HR Admin Override</strong><span>รอบปิดสำหรับ Manager • Deadline ${esc(deadline)}</span>`;
-    }else if(currentRole==="MANAGER"&&managerClosed){
+    }else if(certificationPeriodBlockedR37(period,currentRole)){
       meta.className=`${baseClass} closed certification`;
       meta.innerHTML=`<strong>🔒 ปิดรอบรับรองเวลา</strong><span>ดูรายละเอียดได้ แต่บันทึกรับรองใหม่ไม่ได้ • Deadline ${esc(deadline)}</span>`;
     }else if(certificationPeriodDueSoonV61144(period)){
@@ -38775,9 +38862,9 @@ ${names}${extra}
       return {
         period,
         role:currentRole,
-        allowed:!(currentRole==="MANAGER"&&managerClosed),
+        allowed:!(certificationPeriodBlockedR37(period,currentRole)),
         managerClosed,
-        hrAdminOverride:currentRole==="HR_ADMIN"&&managerClosed,
+        hrAdminOverride:currentRole==="HR_ADMIN"&&managerClosed&&!certificationPeriodBlockedR37(period,currentRole),
         dueSoon:certificationPeriodDueSoonV61144(period)
       };
     },
@@ -41312,7 +41399,9 @@ async function loadPortalTeamRowsV616AD(){
 
 
   async function loadTeam(){
-    if(!["MANAGER","HR_ADMIN"].includes(role()))return;
+    const acting = window.TimeClockTemporaryAssignmentV61529F14B?.hasActingAuthority?.() === true;
+    if(!["MANAGER","HR_ADMIN"].includes(role()) && !acting) return;
+
     app()?.showLoading?.("กำลังโหลด Employee Portal ของทีม...");
     try{
       let rows=[];
@@ -41832,7 +41921,11 @@ async function loadPortalTeamRowsV616AD(){
     });
     $("teamPortalCopyCodeV61482")?.addEventListener("click",async()=>{const c=team.lastActivation?.activation_code;if(!c)return;await copyText(c);toast("คัดลอก Activation Code แล้ว","success");});
     $("teamPortalShareCodeV61482")?.addEventListener("click",async()=>{const r=team.lastActivation;if(!r)return;await ensureAdminPortalLink();shareText("TimeAttendance Activation",`${r.emp_code} ${r.full_name||""}\nActivation Code: ${r.activation_code}\nใช้รหัสนี้ครั้งเดียว แล้วตั้ง PIN 6 หลักของตนเอง`,teamPortalUrl(team.link?.public_token));});
-    window.addEventListener("ta:session-ready",()=>{const rr=role();$("teamPortalNavV61482")?.classList.toggle("hidden",rr!=="MANAGER");});
+    window.addEventListener("ta:session-ready",()=>{
+      const allowed = ["MANAGER","HR_ADMIN"].includes(role())
+        || window.TimeClockTemporaryAssignmentV61529F14B?.hasActingAuthority?.() === true;
+      $("teamPortalNavV61482")?.classList.toggle("hidden",!allowed);
+    });
   }
 
   window.TimeClockEmployeePortalV61482={
@@ -45602,7 +45695,7 @@ body.theme-dark .employee-month-borrow-scope-banner-v61529f15l>div>span,body.the
 
     const roleBadge=document.getElementById('roleBadge');
     if(roleBadge&&acting){
-      roleBadge.textContent='ACTING MANAGER';
+      roleBadge.textContent='VIEWER · Acting Manager';
       roleBadge.title=`Base Role ${String(app()?.state?.profile?._realRole||app()?.state?.profile?.role||'VIEWER').toUpperCase()} • Operational Manager ตาม Scope/Effective Date`;
     }else if(roleBadge){
       const base=String(app()?.state?.profile?.role||'VIEWER').toUpperCase();
