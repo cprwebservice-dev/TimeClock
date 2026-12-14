@@ -3491,7 +3491,7 @@ window.tcIsDayShiftCode = value =>
       ["dashDepartment","scheduleDepartment","reportDepartment"].forEach(id =>
         fillScopedDepartmentSelectV616L(id, departmentOptionsV616L, "ทุกหน่วยงานใน Scope")
       );
-      try{await loadManagerDashboardFiltersV616EQ(true);}catch(e){console.warn('[DASH-LOAD-R1 initial dashboard filters]',e?.message||e);}
+      try{await loadManagerDashboardFiltersV616EQ(true);}catch(e){if(e?.message!=='DASHBOARD_FILTER_CHANGED')console.warn('[DASH-LOAD-R1 initial dashboard filters]',e?.message||e);}
       fillShiftSelect();
       populateSharedEmployeeMasterList();
     }
@@ -6691,6 +6691,23 @@ window.tcIsDayShiftCode = value =>
       if(!el){el=document.createElement('div');el.id='dashboardLoadStatusR1';el.setAttribute('role','status');el.style.cssText='font-size:12px;line-height:1.6;color:var(--muted,#64748b);margin:6px 0;white-space:normal';btn.parentElement.insertAdjacentElement('afterend',el);}
       el.textContent=message;
     }
+    function queueLatestDashboardR37D(owner){
+      if(!dashboardSameSessionR1(owner)||state.currentPage!=='dashboard')return;
+      dashboardReloadRequestedR37=true;
+      dashboardStatusR1('กำลังโหลด Dashboard ตามตัวกรองล่าสุด…');
+    }
+    async function refreshDashboardDateFiltersR37D(){
+      const owner=dashboardSessionR1();
+      if(state.dashboardLoadingR1){
+        if(dashboardKeyR1()!==dashboardFlightKeyR37)queueLatestDashboardR37D(owner);
+        return;
+      }
+      try{await loadManagerDashboardFiltersV616EQ(true);}
+      catch(e){
+        if(e?.message==='DASHBOARD_FILTER_CHANGED'||!dashboardSameSessionR1(owner))return;
+        dashboardStatusR1('โหลดตัวกรองไม่สำเร็จ • '+humanError(e));
+      }
+    }
     function loadDashboard(){
       if(dashboardFlightR1){
         if(dashboardKeyR1()!==dashboardFlightKeyR37) dashboardReloadRequestedR37=true;
@@ -6724,7 +6741,7 @@ window.tcIsDayShiftCode = value =>
       showLoading("กำลังโหลด Dashboard...");
       try {
         const filterReadyV616EQ = await loadManagerDashboardFiltersV616EQ(true);
-        if(!isCurrent())return;
+        if(!isCurrent()){queueLatestDashboardR37D(owner);return;}
         mainKey=dashboardKeyR1();
 
         if (filterReadyV616EQ) {
@@ -6734,7 +6751,7 @@ window.tcIsDayShiftCode = value =>
             dashboardManagerArgsV616EQ()
           );
 
-          if(!isCurrent()){dashboardStatusR1('ตัวกรองเปลี่ยนแล้ว • กดโหลด Dashboard อีกครั้ง');return;}
+          if(!isCurrent()){queueLatestDashboardR37D(owner);return;}
           if (!managerResponseV616EQ.error) {
             if(!managerResponseV616EQ.data || typeof managerResponseV616EQ.data!=='object' || Array.isArray(managerResponseV616EQ.data) || !managerResponseV616EQ.data.summary) throw new Error('DASHBOARD_INVALID_PAYLOAD');
             const payloadV616EQ = managerResponseV616EQ.data;
@@ -6784,7 +6801,7 @@ window.tcIsDayShiftCode = value =>
               console.warn('Dashboard Manager column could not load',error);
               renderDashboardOrgComparisonV616ER(state.managerDashboardV616EQ?.org_comparison||[]);
             });
-            if(!isCurrent()){dashboardStatusR1('ตัวกรองเปลี่ยนแล้ว • กดโหลด Dashboard อีกครั้ง');return;}
+            if(!isCurrent()){queueLatestDashboardR37D(owner);return;}
             state.managerDashboardAreaV616ER=null;
             const areaHostV616ER=$("dashboardAreaTrendGridV616ER");
             if(areaHostV616ER) areaHostV616ER.innerHTML='<div class="dashboard-manager-empty-v616eq">กำลังโหลดแนวโน้มราย Area…</div>';
@@ -6809,12 +6826,12 @@ window.tcIsDayShiftCode = value =>
               renderDashboardAreaTrendV616ER(state.managerDashboardAreaV616ER);
 
             });
-            if(!isCurrent()){dashboardStatusR1('ตัวกรองเปลี่ยนแล้ว • กดโหลด Dashboard อีกครั้ง');return;}
+            if(!isCurrent()){queueLatestDashboardR37D(owner);return;}
             await loadDashboardAttendanceHeatmapV616FG(true);
-            if(!isCurrent()){dashboardStatusR1('ตัวกรองเปลี่ยนแล้ว • กดโหลด Dashboard อีกครั้ง');return;}
+            if(!isCurrent()){queueLatestDashboardR37D(owner);return;}
             await loadDashboardPendingRequestsV616FD(payloadV616EQ);
             if(isCurrent()){state.dashboardLoadSuccessR1=true;dashboardStatusR1('ข้อมูลหลักอัปเดต '+new Date().toLocaleTimeString('th-TH')+' • กราฟที่โหลดไม่สำเร็จจะแจ้งในแต่ละส่วน');}
-            else dashboardStatusR1('ตัวกรองเปลี่ยนแล้ว • กดโหลด Dashboard อีกครั้ง');
+            else queueLatestDashboardR37D(owner);
             return;
           }
 
@@ -6854,7 +6871,7 @@ window.tcIsDayShiftCode = value =>
           response = await state.client.rpc("ta_get_dashboard_overview", args);
         }
         if (response.error) throw response.error;
-        if(!isCurrent())return;
+        if(!isCurrent()){queueLatestDashboardR37D(owner);return;}
         const data = response.data;
         state.dashboard = Array.isArray(data) ? data[0] : data;
         state.managerDashboardV616EQ = null;
@@ -6867,9 +6884,8 @@ window.tcIsDayShiftCode = value =>
         });
         dashboardStatusR1('ข้อมูลภาพรวมแบบเดิม • ตรวจสอบ SQL FIX16EQ');
       } catch (err) {
-        if (err?.message === 'DASHBOARD_FILTER_CHANGED' && dashboardSameSessionR1(owner)) {
-          dashboardReloadRequestedR37 = true;
-          dashboardStatusR1('กำลังโหลด Dashboard ตามตัวกรองล่าสุด…');
+        if (err?.message === 'DASHBOARD_FILTER_CHANGED') {
+          queueLatestDashboardR37D(owner);
           return;
         }
         if(dashboardSameSessionR1(owner)){dashboardStatusR1('โหลด Dashboard ไม่สำเร็จ • ข้อมูลเดิมไม่ใช่ผลล่าสุด • '+humanError(err));console.warn('[FIX16 DASH-LOAD-R1]',err?.code||'',err?.message||err);toast(humanError(err), "error");} }
@@ -18313,10 +18329,7 @@ window.tcIsDayShiftCode = value =>
         );
       });
       $("loadDashboardBtn").addEventListener("click", loadDashboard);
-      ["dashStart","dashEnd"].forEach(id => $(id)?.addEventListener("change", async () => {
-        if(state.dashboardLoadingR1){dashboardStatusR1('ตัวกรองเปลี่ยนแล้ว • กดโหลดอีกครั้งเมื่อรอบปัจจุบันเสร็จ');return;}
-        try{await loadManagerDashboardFiltersV616EQ(true);}catch(e){dashboardStatusR1('โหลดตัวกรองไม่สำเร็จ • '+humanError(e));}
-      }));
+      ["dashStart","dashEnd"].forEach(id => $(id)?.addEventListener("change", refreshDashboardDateFiltersR37D));
       $("dashSide")?.addEventListener("change", () => dashboardCascadeFiltersV616EQ("side",false));
       $("dashDivision")?.addEventListener("change", () => dashboardCascadeFiltersV616EQ("division",false));
       $("dashZone")?.addEventListener("change", () => dashboardCascadeFiltersV616EQ("zone",false));
@@ -22311,7 +22324,7 @@ console.info("[TimeClock] FIX16BS Acting Manager Admin Center shortcut active");
 
       <div class="drawer-foot-v61529f15l">
         <span>คลิกรายการเพื่อเปิดหน้าที่เกี่ยวข้อง</span>
-        <button type="button" data-drawer-go-v61529f15l="schedule">เปิดตารางกะ →</button>
+        <button type="button" class="hidden" hidden data-drawer-go-v61529f15l="schedule">เปิดตารางกะ →</button>
       </div>
     `;
 
@@ -28253,7 +28266,7 @@ ${names}${extra}
     const actingOperationalAuthorityV616K =
       window.TimeClockTemporaryAssignmentV61529F14B?.hasOperationalAuthority?.() === true;
 
-    qsa('#page-dashboard [data-go-page="schedule"]').forEach(link => {
+    qsa('#page-dashboard [data-go-page="schedule"], #notificationDrawer [data-drawer-go-v61529f15l="schedule"]').forEach(link => {
       const allowed = ["HR_ADMIN","MANAGER"].includes(currentRole) || actingOperationalAuthorityV616K;
       link.classList.toggle("hidden", !allowed);
       link.hidden = !allowed;
