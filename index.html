@@ -1822,7 +1822,7 @@
 <div class="mobileta-form-grid">
 <div class="field"><label>ไฟล์ CSV UTF-8</label><input accept=".csv,text/csv" class="input" id="timeCsvFile" type="file"/></div>
 <div class="field"><label>หมายเหตุการนำเข้า</label><input class="input" id="timeCsvImportNote" placeholder="เช่น ข้อมูลลงเวลาเดือนกรกฎาคม 2569"/></div>
-<label class="mobileta-option-card"><input checked="" id="timeCsvRebuildAttendance" type="checkbox"/><span><strong>ประมวลผล Attendance หลังนำเข้า</strong><small>สร้าง Job ตามช่วงวันที่ของไฟล์ พร้อม Progress และ Error Log</small></span></label>
+<label class="mobileta-option-card"><input checked="" disabled="" id="timeCsvRebuildAttendance" type="checkbox"/><span><strong>Auto Recovery / Worker GI–GF (R90A)</strong><small>รับข้อมูล CSV แล้วส่งเข้าคิวอัตโนมัติ ตรวจเวลาเดิมก่อนเพิ่มใหม่ แยกรายการขัดแย้งและรอบปิดไว้ตรวจสอบ ไม่สร้าง Job ซ้ำ</small></span></label>
 </div>
 <div class="mobileta-action-row">
 <button class="btn btn-light" id="timeCsvPreviewBtn">ตรวจสอบไฟล์</button>
@@ -3706,7 +3706,7 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" referrerpolicy="no-referrer"></script>
-<script src="./app.js?v=6.16-r88-20261215"></script>
-<script src="./attendance-recovery-r88.js?v=20261215-r89"></script>
+<script src="./app.js?v=6.16-r90a-20261215"></script>
+<script src="./attendance-recovery-r88.js?v=20261215-r91a"></script>
 </body>
 </html>
