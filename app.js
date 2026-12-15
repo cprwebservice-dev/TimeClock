@@ -23403,7 +23403,9 @@ console.info("[TimeClock] FIX16BS Acting Manager Admin Center shortcut active");
               );
 
           const badgeClass=
-            status==="LEAVE"
+            app()?.attendanceEmailPreviewCodeR91H?.(r)==="PRELIMINARY_MISSING_BOTH"
+              ? "danger"
+              : status==="LEAVE"
               ? "leave"
               : ["NORMAL","COMPLETE"].includes(status)
                 ? "active"
