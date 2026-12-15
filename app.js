@@ -2675,7 +2675,30 @@ window.tcIsDayShiftCode = value =>
       return r;
     }
 
+    // R91H: verified email preview is display-only, not certified attendance.
+    function attendanceEmailPreviewCodeR91H(r) {
+      if (!r?._tc_month_view || r._tc_month_meta!==true || r._tc_calendar_gap || r._tc_has_calc!==true ||
+          r._tc_queue_pending || r._tc_queue_blocked || r._tc_email_eval_provisional_r91h!==true ||
+          String(r.calculation_status||'').toUpperCase()!=='COVERAGE_UNKNOWN' ||
+          String(r.day_type||'').toUpperCase()!=='WORKDAY' ||
+          r.leave_request_id || r.leave_type_code || r.is_full_day_leave ||
+          r.certificate_id || r.time_correction_request_id || r.confirmed_at || r.locked_at ||
+          String(r.certification_status||'').toUpperCase()==='CERTIFIED' ||
+          r.certified_start_at || r.certified_end_at || attendanceSplitMetaRequiredR91G(r) || attendanceSplitMetaHoldR91G(r)) return null;
+      const date=String(r.work_date||'').slice(0,10);
+      if(date<'2026-12-01'||!r._tc_today_bkk||date>=r._tc_today_bkk) return null;
+      const punch=attendancePunchStateV61120(r);
+      if(punch.shift2Required||punch.shift2In||punch.shift2Out||punch.complete) return null;
+      const expected=!punch.shift1In&&!punch.shift1Out?'PRELIMINARY_MISSING_BOTH':!punch.shift1In?'PRELIMINARY_MISSING_IN':'PRELIMINARY_MISSING_OUT';
+      return r._tc_email_eval_r91h===expected?expected:null;
+    }
     function attendanceDisplayLabel(r) {
+      const preliminary=typeof r==="string"?null:attendanceEmailPreviewCodeR91H(r);
+      if(preliminary) return ({
+        PRELIMINARY_MISSING_BOTH:"ขาดงาน (เบื้องต้น)",
+        PRELIMINARY_MISSING_IN:"ไม่พบเวลาเข้า (เบื้องต้น)",
+        PRELIMINARY_MISSING_OUT:"ไม่พบเวลาออก (เบื้องต้น)"
+      })[preliminary];
       const status = typeof r === "string"
         ? r
         : attendanceDisplayStatus(r);
@@ -7527,11 +7550,18 @@ window.tcIsDayShiftCode = value =>
       const orgId = selectedOrgIdV616M("attDepartment");
       const department = orgId ? null : selectedLegacyDepartmentV616M("attDepartment");
       async function readBatch(range,codes) {
-        const response = await state.client.rpc("ta_get_attendance_month_calendar_r1", {
+        const argsR91H = {
           p_start_date:range.start,p_end_date:range.end,
           p_zone:val("attZone") || null,p_department:department,
           p_org_id:orgId,p_emp_codes:codes
-        });
+        };
+        let response;
+        if(range.end>="2026-12-01"){
+          response=await state.client.rpc("ta_get_attendance_month_calendar_r91h",argsR91H);
+          if(response.error && (attendanceIsTimeout(response.error)||["PGRST202","42883"].includes(String(response.error.code||"")))){
+            response=await state.client.rpc("ta_get_attendance_month_calendar_r1",argsR91H);
+          }
+        }else response=await state.client.rpc("ta_get_attendance_month_calendar_r1",argsR91H);
         if (response.error) {
           if (attendanceIsTimeout(response.error)) {
             const chunks = attendanceChunkRanges(range.start,range.end,Math.max(1,Math.floor((Date.parse(range.end)-Date.parse(range.start))/172800000)));
@@ -8207,7 +8237,10 @@ window.tcIsDayShiftCode = value =>
           const wantedStatus = String(val("attStatus") || '').toUpperCase();
           state.attendance = state.attendance.filter(row => {
             const flags = attendancePolicyFlagsV61428(row);
-            if (["PENDING_CALC","CALC_BLOCKED","IN_PROGRESS","COVERAGE_UNKNOWN","UPCOMING"].includes(wantedStatus)) return row._tc_readiness===wantedStatus;
+            const previewR91H=attendanceEmailPreviewCodeR91H(row);
+            if(wantedStatus.startsWith("PRELIMINARY_")) return previewR91H===wantedStatus;
+            if(wantedStatus==="COVERAGE_UNKNOWN") return row._tc_readiness===wantedStatus&&!previewR91H;
+            if (["PENDING_CALC","CALC_BLOCKED","IN_PROGRESS","UPCOMING"].includes(wantedStatus)) return row._tc_readiness===wantedStatus;
             if (wantedStatus === 'ABSENCE') return flags.absence;
             if (wantedStatus === 'LATE') return flags.late;
             if (wantedStatus === 'EARLY_LEAVE') return flags.early;
@@ -19307,6 +19340,7 @@ window.tcIsDayShiftCode = value =>
       attendanceAbsenceMinutes,
       attendanceDisplayStatus,
       attendanceDisplayLabel,
+      attendanceEmailPreviewCodeR91H,
       attendanceIsColumnVisible,
       attendanceExportMatrix,
       workTemplateLabelV6118,
@@ -23092,7 +23126,7 @@ console.info("[TimeClock] FIX16BS Acting Manager Admin Center shortcut active");
   function enhanceAttendance(){
     const page=$("page-attendance"); if(!page || $("attendanceEnterpriseTools")) return;
     const statusSelect=$("attStatus");
-    if(statusSelect) for(const [value,label] of [["PENDING_CALC","รอประมวลผล"],["CALC_BLOCKED","ติดปัญหาการประมวลผล"],["IN_PROGRESS","ระหว่างวันทำงาน"],["COVERAGE_UNKNOWN","ยังยืนยันข้อมูลไม่ได้"],["UPCOMING","รอทำงาน"]]){
+    if(statusSelect) for(const [value,label] of [["PENDING_CALC","รอประมวลผล"],["CALC_BLOCKED","ติดปัญหาการประมวลผล"],["IN_PROGRESS","ระหว่างวันทำงาน"],["COVERAGE_UNKNOWN","ยังยืนยันข้อมูลไม่ได้"],["PRELIMINARY_MISSING_BOTH","ขาดงาน (เบื้องต้น)"],["PRELIMINARY_MISSING_IN","ไม่พบเวลาเข้า (เบื้องต้น)"],["PRELIMINARY_MISSING_OUT","ไม่พบเวลาออก (เบื้องต้น)"],["UPCOMING","รอทำงาน"]]){
       if(!Array.from(statusSelect.options).some(o=>o.value===value)){
         const option=document.createElement("option");option.value=value;option.textContent=label;statusSelect.appendChild(option);
       }
@@ -23457,9 +23491,10 @@ console.info("[TimeClock] FIX16BS Acting Manager Admin Center shortcut active");
       const dates=all.filter(r=>r._tc_has_calc===true).map(r=>String(r.work_date).slice(0,10)).sort();
       const clear=all.filter(r=>r._tc_has_calc===true&&!r._tc_readiness).map(r=>String(r.work_date).slice(0,10)).sort();
       const pending=all.filter(r=>["PENDING_CALC","CALC_BLOCKED"].includes(r._tc_readiness)).length;
-      const unknown=all.filter(r=>r._tc_readiness==="COVERAGE_UNKNOWN").length;
+      const preliminary=all.filter(r=>app()?.attendanceEmailPreviewCodeR91H?.(r)).length;
+      const unknown=all.filter(r=>r._tc_readiness==="COVERAGE_UNKNOWN"&&!app()?.attendanceEmailPreviewCodeR91H?.(r)).length;
       const daysExpected=Math.round((Date.parse($("attEnd")?.value)-Date.parse($("attStart")?.value))/86400000)+1;
-      coverageEl.textContent=`${uniqueDays} วัน • ${uniqueEmployees} คน • รอ/ติดคิว ${pending} • ยังยืนยันไม่ได้ ${unknown} • ล่าสุดมีผล ${dates.length?fmtDate(dates[dates.length-1]):"-"} • มีผลและไม่ติด GF ล่าสุด ${clear.length?fmtDate(clear[clear.length-1]):"-"}`+(uniqueEmployees===1&&uniqueDays<daysExpected?` • แสดง ${uniqueDays}/${daysExpected} วัน (ตรวจช่วงสิทธิ์/ตัวกรอง)`:"");
+      coverageEl.textContent=`${uniqueDays} วัน • ${uniqueEmployees} คน • รอ/ติดคิว ${pending} • ยังยืนยันไม่ได้ ${unknown} • ประเมินเบื้องต้น ${preliminary} (ไม่รวมยอดยืนยัน) • ล่าสุดมีผล ${dates.length?fmtDate(dates[dates.length-1]):"-"} • มีผลและไม่ติด GF ล่าสุด ${clear.length?fmtDate(clear[clear.length-1]):"-"}`+(uniqueEmployees===1&&uniqueDays<daysExpected?` • แสดง ${uniqueDays}/${daysExpected} วัน (ตรวจช่วงสิทธิ์/ตัวกรอง)`:"");
     }
 
     $("attPageInfo").textContent=
