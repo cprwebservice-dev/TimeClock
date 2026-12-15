@@ -1,0 +1,80 @@
+#page-admin-attendance-recovery{color-scheme:light;--bg:#f4f7fb;--surface:#fff;--ink:#172b45;--muted:#62738a;--line:#dce5ef;--accent:#235da7;--green:#13794f;--amber:#995a08;--red:#b43c3c;--soft:#edf4fd;--shadow:0 3px 16px #173d6410}
+#page-admin-attendance-recovery *, #page-admin-attendance-recovery{box-sizing:border-box}
+#page-admin-attendance-recovery{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif}
+#page-admin-attendance-recovery .eyebrow{font-size:11px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);font-weight:700}
+#page-admin-attendance-recovery h2{font-size:17px;margin:0 0 12px}
+#page-admin-attendance-recovery h3{font-size:14px;margin:0 0 8px}
+#page-admin-attendance-recovery .muted{color:var(--muted)}
+#page-admin-attendance-recovery .toolbar,#page-admin-attendance-recovery .card,#page-admin-attendance-recovery .panel{background:var(--surface);border:1px solid var(--line);border-radius:13px;box-shadow:var(--shadow)}
+#page-admin-attendance-recovery .toolbar{padding:16px;display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin-bottom:14px}
+#page-admin-attendance-recovery label{display:block;color:var(--muted);font-size:12px;font-weight:650;margin-bottom:4px}
+#page-admin-attendance-recovery input[type=date],#page-admin-attendance-recovery button,#page-admin-attendance-recovery select{font:inherit;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);padding:9px 12px;min-height:40px}
+#page-admin-attendance-recovery button{cursor:pointer;font-weight:700}
+#page-admin-attendance-recovery button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+#page-admin-attendance-recovery button:disabled{opacity:.55;cursor:wait}
+#page-admin-attendance-recovery .spacer{flex:1}
+#page-admin-attendance-recovery .check{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+#page-admin-attendance-recovery .check input{accent-color:var(--accent)}
+#page-admin-attendance-recovery .statusline{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0 16px;font-size:13px}
+#page-admin-attendance-recovery .chip{border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-weight:700;background:var(--surface)}
+#page-admin-attendance-recovery .good{color:var(--green)}
+#page-admin-attendance-recovery .warn{color:var(--amber)}
+#page-admin-attendance-recovery .bad{color:var(--red)}
+#page-admin-attendance-recovery .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
+#page-admin-attendance-recovery .card{padding:16px;min-height:128px}
+#page-admin-attendance-recovery .card .k{color:var(--muted);font-size:13px;font-weight:650}
+#page-admin-attendance-recovery .card .v{font-size:32px;line-height:1.35;letter-spacing:-.025em;font-weight:780;font-variant-numeric:tabular-nums;margin:4px 0}
+#page-admin-attendance-recovery .card .hint{font-size:12px;color:var(--muted)}
+#page-admin-attendance-recovery .panel{padding:17px;margin:14px 0}
+#page-admin-attendance-recovery .split{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+#page-admin-attendance-recovery .split .panel{margin:0}
+#page-admin-attendance-recovery .kv{display:grid;grid-template-columns:1fr auto;gap:8px 16px;align-items:start}
+#page-admin-attendance-recovery .kv .value{text-align:right;font-variant-numeric:tabular-nums;font-weight:700}
+#page-admin-attendance-recovery .scroll{overflow:auto;max-height:530px;border:1px solid var(--line);border-radius:9px}
+#page-admin-attendance-recovery table{width:100%;border-collapse:collapse;white-space:nowrap;font-variant-numeric:tabular-nums}
+#page-admin-attendance-recovery th,#page-admin-attendance-recovery td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:right}
+#page-admin-attendance-recovery th{position:sticky;top:0;background:var(--soft);color:var(--muted);font-size:12px;z-index:1}
+#page-admin-attendance-recovery th:first-child,#page-admin-attendance-recovery td:first-child{text-align:left}
+#page-admin-attendance-recovery tbody tr:hover{background:var(--soft)}
+#page-admin-attendance-recovery tbody tr:last-child td{border-bottom:0}
+#page-admin-attendance-recovery .bars{display:grid;gap:9px;margin:12px 0}
+#page-admin-attendance-recovery .barrow{display:grid;grid-template-columns:48px 1fr 84px;gap:9px;align-items:center;font-size:12px}
+#page-admin-attendance-recovery .track{background:var(--soft);height:12px;border-radius:4px;overflow:hidden;display:flex}
+#page-admin-attendance-recovery .bar{height:100%;background:var(--amber);opacity:.75}
+#page-admin-attendance-recovery .bar2{height:100%;background:var(--green)}
+#page-admin-attendance-recovery .note{font-size:12px;color:var(--muted);margin:8px 0 0}
+#page-admin-attendance-recovery .alert{padding:12px 15px;border:1px solid var(--line);background:var(--surface);border-radius:9px;margin:12px 0}
+#page-admin-attendance-recovery .alert.error{border-color:var(--red);color:var(--red)}
+#page-admin-attendance-recovery [hidden]{display:none!important}
+#page-admin-attendance-recovery .legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--muted)}
+#page-admin-attendance-recovery .dot{display:inline-block;width:9px;height:9px;border-radius:2px;background:var(--amber);margin-right:5px}
+#page-admin-attendance-recovery .dot.green{background:var(--green)}
+#page-admin-attendance-recovery .footer{color:var(--muted);font-size:12px;margin-top:20px}
+#page-admin-attendance-recovery button:focus-visible,#page-admin-attendance-recovery input:focus-visible,#page-admin-attendance-recovery a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+body:is(.theme-dark,.dark-mode,.dark) #page-admin-attendance-recovery{--bg:#111b29;--surface:#192638;--ink:#e9f0f8;--muted:#a5b5c8;--line:#30425a;--accent:#80b8ff;--green:#74d6a2;--amber:#f0c06d;--red:#ff9696;--soft:#23354a;--shadow:none}
+body:is(.theme-dark,.dark-mode,.dark) #page-admin-attendance-recovery button.primary{color:#10233b}
+@media (max-width:950px){#page-admin-attendance-recovery .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+#page-admin-attendance-recovery .split{grid-template-columns:1fr}}
+@media (max-width:480px){#page-admin-attendance-recovery .toolbar{gap:8px}
+#page-admin-attendance-recovery .toolbar>div{min-width:0}
+#page-admin-attendance-recovery .grid{gap:8px}
+#page-admin-attendance-recovery .card{padding:12px}
+#page-admin-attendance-recovery .card .v{font-size:26px}
+#page-admin-attendance-recovery .spacer{display:none}
+#page-admin-attendance-recovery .panel{padding:12px}
+#page-admin-attendance-recovery .barrow{grid-template-columns:40px 1fr 64px}}
+body:is(.theme-dark,.dark-mode,.dark) #page-admin-attendance-recovery{color-scheme:dark}
+#page-admin-attendance-recovery{min-width:0;color:var(--ink);background:transparent;font:inherit}
+#page-admin-attendance-recovery .r88-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:0 0 16px}
+#page-admin-attendance-recovery .r88-heading h2{font-size:24px;margin:3px 0}
+#page-admin-attendance-recovery .r88-heading p{color:var(--muted);margin:0}
+#page-admin-attendance-recovery .r88-readonly{border:1px solid var(--line);color:var(--muted);background:var(--surface);border-radius:8px;padding:7px 10px;white-space:nowrap;font-size:12px}
+#page-admin-attendance-recovery .card{min-width:0;display:block}
+#page-admin-attendance-recovery .scroll{max-width:100%}
+#page-admin-attendance-recovery .panel{min-width:0}
+#page-admin-attendance-recovery .toolbar{position:static}
+#page-admin-attendance-recovery .barrow span:last-child{white-space:nowrap;text-align:right}
+#page-admin-attendance-recovery .barrow{grid-template-columns:48px minmax(0,1fr) 100px}
+#page-admin-attendance-recovery .grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:1250px){#page-admin-attendance-recovery .grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){#page-admin-attendance-recovery .r88-heading{flex-wrap:wrap}#page-admin-attendance-recovery .grid{grid-template-columns:repeat(2,minmax(0,1fr))}#page-admin-attendance-recovery .card .v{font-size:26px}}

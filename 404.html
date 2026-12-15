@@ -22,6 +22,7 @@
 #teamMembershipOrgListR1{max-height:112px;overflow:auto;overscroll-behavior:contain}
 #teamMembershipSelectAllLeftV61528F1{white-space:normal;max-width:48%;line-height:1.3}
 </style>
+<link rel="stylesheet" href="./attendance-recovery-r88.css?v=20261215-r88">
 </head>
 <body>
 <div class="toast-stack" id="toastStack"></div>
@@ -114,6 +115,7 @@
 <button class="nav-item" data-page="admin-users"><span class="nav-icon">♙</span><span class="nav-text">User และ Scope</span></button>
 <button class="nav-item" data-page="admin-import"><span class="nav-icon">⇧</span><span class="nav-text">นำเข้าพนักงาน</span></button>
 <button class="nav-item" data-page="admin-time-import"><span class="nav-icon">⇩</span><span class="nav-text">นำเข้าข้อมูลลงเวลา</span></button>
+<button class="nav-item hidden" data-page="admin-attendance-recovery" id="r88-nav"><span class="nav-icon">◉</span><span class="nav-text">Attendance Recovery Monitor</span></button>
 <button class="nav-item" data-page="admin-attendance-rebuild"><span class="nav-icon">↻</span><span class="nav-text">ประมวลผล Attendance</span></button>
 <button class="nav-item hidden" data-page="system-settings" id="systemSettingsNav"><span class="nav-icon">⚙</span><span class="nav-text">System Settings</span></button>
 </div>
@@ -1083,6 +1085,7 @@
 <button class="admin-module-card" data-admin-open="admin-holidays"><span class="admin-module-icon">◈</span><div><strong>วันหยุดนักขัตฤกษ์</strong><small>เพิ่ม แก้ไข และตรวจผลกระทบต่อ Attendance</small></div><em>เปิด ›</em></button>
 <button class="admin-module-card" data-admin-open="admin-import"><span class="admin-module-icon">⇧</span><div><strong>นำเข้าพนักงาน</strong><small>ตรวจสอบไฟล์ CSV ก่อนนำเข้าฐานข้อมูล</small></div><em>เปิด ›</em></button>
 <button class="admin-module-card" data-admin-open="admin-time-import"><span class="admin-module-icon">⇩</span><div><strong>นำเข้าข้อมูลลงเวลา CSV</strong><small>ไฟล์ EmployeeId, InOutDate, InOutTime, InOutMode และ GPS</small></div><em>เปิด ›</em></button>
+<button class="admin-module-card hidden" data-admin-open="admin-attendance-recovery" id="r88-admin-card"><span class="admin-module-icon">◉</span><div><strong>Attendance Recovery Monitor</strong><small>ติดตาม Attendance ตกหล่น และผลกู้คืนรายวัน</small></div><em>เปิด ›</em></button>
 <button class="admin-module-card" data-admin-open="admin-attendance-rebuild"><span class="admin-module-icon">↻</span><div><strong>ประมวลผล Attendance ใหม่</strong><small>ประมวลผลตามช่วงวันที่ พร้อม Progress และ Error Log</small></div><em>เปิด ›</em></button>
 <button class="admin-module-card certification-admin-card-v61139" data-admin-open="admin-certification-reasons"><span class="admin-module-icon">✓</span><div><strong>เหตุผลการรับรองเวลา</strong><small>เพิ่ม แก้ไข เปิด/ปิด และกำหนดเหตุผลที่ใช้ใน Time Certification</small></div><em>จัดการ ›</em></button>
 <button class="admin-module-card" data-admin-open="system-settings"><span class="admin-module-icon">⚙</span><div><strong>System Settings</strong><small>Theme, Developer Mode, Feature Flags และ Connection</small></div><em>เปิด ›</em></button>
@@ -1350,6 +1353,30 @@
 </div>
 <div class="work-template-grid panel-body" id="workTemplateCards"></div>
 </div>
+</section>
+<!-- R88 · Attendance Recovery Monitor -->
+<section class="page admin-page" id="page-admin-attendance-recovery">
+<div class="r88-heading"><div><span class="eyebrow">HR ADMIN · ATTENDANCE RECOVERY</span><h2>Attendance Recovery Monitor</h2><p>ติดตามข้อมูลเวลาตกหล่นและสถานะกู้คืนอัตโนมัติ</p></div><span class="r88-readonly">Read-only · R88</span></div>
+
+<div aria-label="ตัวกรองข้อมูล" class="toolbar">
+<div><label for="r88-start">วันที่เริ่มต้น</label><input id="r88-start" min="2026-11-01" type="date"/></div>
+<div><label for="r88-end">วันที่สิ้นสุด</label><input id="r88-end" min="2026-11-01" type="date"/></div>
+<button id="r88-current">เดือนล่าสุด</button><button id="r88-previous">เดือนก่อน</button><button class="primary" id="r88-refresh">รีเฟรชข้อมูล</button><span class="spacer"></span><label class="check"><input checked="" id="r88-auto" type="checkbox"/> อัปเดตทุก 5 นาทีเมื่อเปิดหน้านี้</label>
+</div>
+<div aria-live="polite" class="alert" id="r88-notice" role="status">กำลังตรวจสอบสิทธิ์ HR Admin…</div>
+<div hidden="" id="r88-content">
+<div class="statusline"><span class="chip" id="r88-recovery"></span><span class="chip" id="r88-worker"></span><span class="chip" id="r88-cron"></span><span class="spacer"></span><span class="muted" id="r88-asof"></span></div>
+<section aria-label="ตัวชี้วัด" class="grid" id="r88-kpis"></section>
+<section class="split">
+<div class="panel"><h2>สถานะระบบกู้คืน</h2><div class="kv" id="r88-health"></div><p class="note">Cron สำเร็จหมายถึงการเรียกงานสำเร็จ ไม่ได้หมายความว่าทุกครั้งมีรายการที่กู้คืนได้</p></div>
+<div class="panel"><h2>กลุ่มงาน R86 ที่เข้าเกณฑ์เบื้องต้น</h2><div class="kv" id="r88-queue"></div><p class="note">รายการที่ค้นพบ ยังต้องผ่าน Preview และ Postcheck ก่อนถือว่ากู้คืนสำเร็จ</p></div>
+</section>
+<section class="panel"><h2>แนวโน้มรายวัน</h2><div class="legend"><span><i class="dot"></i>มีสัญญาณ TextTime ในช่วงจับเวลา รอตรวจสอบ</span><span><i class="dot green"></i>กู้คืนผ่าน Postcheck</span></div><div class="bars" id="r88-bars"></div><p class="note">แต่ละแถบคือจำนวนพนักงาน-วันตามวันทำงาน ไม่ใช่จำนวนครั้งที่รูดบัตร และไม่ใช่กราฟยอดสะสม</p></section>
+<section class="panel"><h2>รายละเอียดรายวัน</h2><div class="scroll"><table><thead><tr><th>วันทำงาน</th><th>คู่เวลาครบ</th><th>ว่างทั้งคู่</th><th>ขาด 1 ด้าน</th><th>ในช่วงจับเวลา<br/>รอตรวจสอบ</th><th>TextTime วันเดียวกัน<br/>รอตรวจบริบท</th><th>มีหลักฐาน<br/>แต่ต้องรักษาข้อมูลเดิม</th><th>Worklist<br/>ยังไม่มีแถว</th><th>กู้คืนผ่าน</th><th>รอ Postcheck</th><th>Postcheck ไม่ผ่าน</th></tr></thead><tbody id="r88-daily"></tbody></table></div><p class="note">จำนวนที่ว่างทั้งคู่/ขาดหนึ่งด้านอาจรวมวันหยุด วันลา และกรณีที่ข้อมูลยังมาไม่ครบ ไม่ใช่จำนวนขาดงาน ตัวเลข Worklist ยังไม่มีแถวเป็นสัญญาณจากรายการตรวจสอบ ไม่ใช่ยอด Attendance ตกหล่นที่ยืนยันแล้ว</p></section>
+<section class="split"><div class="panel"><h2>ผลกู้คืนตามประเภท</h2><div class="scroll"><table><thead><tr><th>Recovery lane</th><th>สถานะ</th><th>จำนวน</th></tr></thead><tbody id="r88-lanes"></tbody></table></div><p class="note">ยอดรายประเภทอาจซ้ำกันเมื่อพนักงาน-วันเดียวกันมีหลายรอบการกู้คืน ยอดผ่าน Postcheck ด้านบนจะนับพนักงาน-วันไม่ซ้ำ</p></div><div class="panel"><h2>รายการพักการกู้คืน R86</h2><div class="scroll"><table><thead><tr><th>ประเภท</th><th>เหตุผล</th><th>จำนวน</th></tr></thead><tbody id="r88-holds"></tbody></table></div><p class="note">ระบบไม่ฝืนบันทึกรายการที่ผลตรวจไม่ผ่าน เช่น หลักฐานไม่ชัดเจนหรือความถูกต้องของวันข้างเคียงไม่ตรง</p></div></section>
+<p class="footer">R88 · Read-only Monitor · จำกัดสิทธิ์ HR Admin ที่ Backend · ไม่แก้ไข Attendance, การรับรองเวลา หรือรอบระบบ</p>
+</div>
+
 </section>
 <!-- Attendance Rebuild Admin -->
 <section class="page admin-page att-rebuild-page" id="page-admin-attendance-rebuild">
@@ -3627,6 +3654,7 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" referrerpolicy="no-referrer"></script>
-<script src="./app.js?v=6.16-uta-r1a-20261208-schedule-r11"></script>
+<script src="./app.js?v=6.16-r88-20261215"></script>
+<script src="./attendance-recovery-r88.js?v=20261215-r88"></script>
 </body>
 </html>

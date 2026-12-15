@@ -18183,12 +18183,17 @@ window.tcIsDayShiftCode = value =>
       if (page === "admin-texttime-monitor" && !window.TimeClockTextTimeMonitorV616GM06E?.mount?.()) {
         return toast("TextTime Monitor ยังไม่พร้อม กรุณาลองเปิดเมนูอีกครั้ง", "warning");
       }
+      if (page === "admin-attendance-recovery" && !window.TimeClockAttendanceRecoveryR88?.isAuthorized?.()) {
+        return toast("เมนูนี้สำหรับ HR Admin เท่านั้น", "error");
+      }
+      if (page !== "admin-attendance-recovery" && state.currentPage === "admin-attendance-recovery") window.TimeClockAttendanceRecoveryR88?.deactivate?.();
       state.currentPage = page;
       qsa(".page").forEach(x => x.classList.toggle("active", x.id === `page-${page}`));
       qsa(".nav-item").forEach(x => x.classList.toggle("active", x.dataset.page === page));
       const titles = {
         dashboard:["Dashboard","ภาพรวมการลงเวลาและการจัดกะ"], attendance:["รายละเอียดเวลาทำงาน","ตรวจเวลาเข้า–ออกและผลการคำนวณ"], "shift-requests":["คำขอ / แจ้งข้อมูล","คำขอแก้ไขกะ • ปัญหาเวลา • งานกะพิเศษ และ Manager พิจารณาตามสายบังคับบัญชา"], "team-master":["ทีมช่างเทคนิค","สร้าง Team Master แบบ Auto Generate ตามหน่วยงานใน Scope ของ Manager"], "team-portal":["สมาชิกทีม / Portal","จัดการ QR/Link, Activation Code และ Reset PIN ของลูกทีม"], schedule:["ปฏิทินจัดกะ","สลับดูภาพรวมรายหน่วยงานหรือจัดกะรายบุคคลได้ในหน้าเดียว"], "work-patterns":["รูปแบบการทำงาน","จัดกลุ่ม 5/6 วัน และกะตั้งต้นเช้า/ดึกแบบหลายคน พร้อม Override รายบุคคล"], report:["ศูนย์รายงาน","สร้างและส่งออกรายงานจากข้อมูล Time-Clock"],
         "admin-texttime-monitor":["TextTime Monitor","ติดตาม TextTime Batch, Resolver, Apply และ Attendance Queue"],
+        "admin-attendance-recovery":["Attendance Recovery Monitor","ติดตาม Attendance ตกหล่น และสถานะการกู้คืนอัตโนมัติ"],
         "admin-center":["HR Admin Center","ศูนย์บริหารและตรวจสอบสถานะระบบ"], "admin-health":["System Health","ตรวจสุขภาพระบบและการตั้งค่าหลักแบบ Read-only"], "admin-periods":["จัดการรอบระบบ","กำหนด Deadline การจัดกะและรับรองเวลาทำงานประจำเดือน"], "admin-certification-reasons":["เหตุผลรับรองเวลา","HR Admin จัดการเหตุผลที่ใช้ใน Time Certification"], "admin-attendance-rebuild":["ประมวลผล Attendance","ประมวลผลใหม่ตามช่วงวันที่ พร้อม Progress และ Error Log"], "admin-shifts":["ตั้งค่ากะทำงาน","จัดการข้อมูลกะมาตรฐาน"], "system-settings":["System Settings","ตั้งค่าระบบและ Developer Console"], "admin-holidays":["วันหยุดนักขัตฤกษ์","จัดการวันหยุดและประมวลผล Attendance"], "admin-org":["ผังโครงสร้างองค์กร","จัดการหน่วยงาน Manager และ Scope ตามลำดับชั้น"], "admin-accounts":["จัดการบัญชีผู้ใช้งาน","สร้างบัญชี กำหนด Role และติดตาม First Login"], "admin-employee-portal":["Employee Portal","เปิด/ระงับสิทธิ์ Portal ให้พนักงานแบบ Bulk โดยไม่ต้องมี Email"], "admin-users":["User และสิทธิ์","กำหนด Role และ Manager Scope ด้วย Email"], "admin-import":["นำเข้าพนักงาน","ตรวจสอบและนำเข้าข้อมูล CSV"], "admin-time-import":["นำเข้าข้อมูลลงเวลา CSV","นำเข้า EmployeeId วันที่ เวลา เข้า/ออก และ GPS จาก CSV UTF-8"]
       };
       setText("pageTitle", titles[page]?.[0] || page);
@@ -18238,6 +18243,7 @@ window.tcIsDayShiftCode = value =>
       }
 
       if (page === "admin-texttime-monitor") window.TimeClockTextTimeMonitorV616GM06E?.activate?.();
+      if (page === "admin-attendance-recovery") window.TimeClockAttendanceRecoveryR88?.activate?.();
       if (page === "admin-center") {
         window.TimeClockTextTimeMonitorV616GM06E?.mount?.();
         window.TimeClockTextTimeMonitorV616GM06E?.refreshSummary?.(true);
