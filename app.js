@@ -23096,6 +23096,7 @@ console.info("[TimeClock] FIX16BS Acting Manager Admin Center shortcut active");
       html #page-attendance[data-att-ui-r2][data-att-ui-r2][data-att-ui-r2] .attendance-grid-table tr:is(.status-late,.status-early_leave,.status-late_and_early_leave){--att-r2-status-bg:#ffedd5;--att-r2-status-fg:#9a3412;}
       html #page-attendance[data-att-ui-r2][data-att-ui-r2][data-att-ui-r2] .attendance-grid-table tr.status-leave{--att-r2-status-bg:#ede9fe;--att-r2-status-fg:#6d28d9;}
       html #page-attendance[data-att-ui-r2][data-att-ui-r2][data-att-ui-r2] .attendance-grid-table tr:is(.status-pending_calc,.status-calc_blocked,.status-coverage_unknown,.status-in_progress){--att-r2-status-bg:#fef3c7;--att-r2-status-fg:#92400e;}
+      html #page-attendance[data-att-ui-r2][data-att-ui-r2][data-att-ui-r2] .attendance-grid-table tr.r91k-email-absence td[data-att-col="display_status"] .fc-badge{--att-r2-status-bg:#fee2e2;--att-r2-status-fg:#b91c1c;}
       html #page-attendance[data-att-ui-r2][data-att-ui-r2][data-att-ui-r2] .attendance-grid-table tr.status-upcoming{--att-r2-status-bg:#dbeafe;--att-r2-status-fg:#1d4ed8;}
       html #page-attendance[data-att-ui-r2][data-att-ui-r2][data-att-ui-r2] .attendance-grid-table tr:is(.status-pending_calc,.status-calc_blocked,.status-coverage_unknown,.status-in_progress) td:first-child{border-left-color:#d97706!important;}
       html[data-theme="dark"] #page-attendance[data-att-ui-r2][data-att-ui-r2][data-att-ui-r2] .attendance-grid-table tr.status-day_off,
@@ -23416,7 +23417,7 @@ console.info("[TimeClock] FIX16BS Acting Manager Admin Center shortcut active");
                     : "warning";
 
           const punchState=app()?.attendancePolicyFlagsV61428?.(r)?.punchState;
-          const rowClass=`attendance-row-v61462 status-${String(status||"normal").toLowerCase()} ${punchState?.anyPunch?"has-punch":"no-punch"}`;
+          const rowClass=`attendance-row-v61462 status-${String(status||"normal").toLowerCase()} ${punchState?.anyPunch?"has-punch":"no-punch"} ${app()?.attendanceEmailPreviewCodeR91H?.(r)==="PRELIMINARY_MISSING_BOTH"?"r91k-email-absence":""}`;
           const orgDisplay=app()?.attendanceOrgDisplayR37?.(r)||{name:r.department||"-",subline:""};
           return `<tr class="${rowClass}" data-att-key="${esc(key)}" data-att-readiness="${esc(r._tc_readiness||'')}">
             <td data-att-col="work_date" class="nowrap sticky-att-1"><div class="attendance-date-cell-v61462"><strong>${fmtDate(r.work_date)}</strong><small>${new Date(`${String(r.work_date).slice(0,10)}T00:00:00`).toLocaleDateString("th-TH",{weekday:"short"})}</small></div></td>
