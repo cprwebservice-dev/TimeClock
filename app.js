@@ -2695,9 +2695,9 @@ window.tcIsDayShiftCode = value =>
     function attendanceDisplayLabel(r) {
       const preliminary=typeof r==="string"?null:attendanceEmailPreviewCodeR91H(r);
       if(preliminary) return ({
-        PRELIMINARY_MISSING_BOTH:"ขาดงาน (เบื้องต้น)",
-        PRELIMINARY_MISSING_IN:"ไม่พบเวลาเข้า (เบื้องต้น)",
-        PRELIMINARY_MISSING_OUT:"ไม่พบเวลาออก (เบื้องต้น)"
+        PRELIMINARY_MISSING_BOTH:"ขาดงาน",
+        PRELIMINARY_MISSING_IN:"ไม่พบเวลาเข้า",
+        PRELIMINARY_MISSING_OUT:"ไม่พบเวลาออก"
       })[preliminary];
       const status = typeof r === "string"
         ? r
@@ -23126,7 +23126,7 @@ console.info("[TimeClock] FIX16BS Acting Manager Admin Center shortcut active");
   function enhanceAttendance(){
     const page=$("page-attendance"); if(!page || $("attendanceEnterpriseTools")) return;
     const statusSelect=$("attStatus");
-    if(statusSelect) for(const [value,label] of [["PENDING_CALC","รอประมวลผล"],["CALC_BLOCKED","ติดปัญหาการประมวลผล"],["IN_PROGRESS","ระหว่างวันทำงาน"],["COVERAGE_UNKNOWN","ยังยืนยันข้อมูลไม่ได้"],["PRELIMINARY_MISSING_BOTH","ขาดงาน (เบื้องต้น)"],["PRELIMINARY_MISSING_IN","ไม่พบเวลาเข้า (เบื้องต้น)"],["PRELIMINARY_MISSING_OUT","ไม่พบเวลาออก (เบื้องต้น)"],["UPCOMING","รอทำงาน"]]){
+    if(statusSelect) for(const [value,label] of [["PENDING_CALC","รอประมวลผล"],["CALC_BLOCKED","ติดปัญหาการประมวลผล"],["IN_PROGRESS","ระหว่างวันทำงาน"],["COVERAGE_UNKNOWN","ยังยืนยันข้อมูลไม่ได้"],["PRELIMINARY_MISSING_BOTH","ขาดงาน (จาก Email)"],["PRELIMINARY_MISSING_IN","ไม่พบเวลาเข้า (จาก Email)"],["PRELIMINARY_MISSING_OUT","ไม่พบเวลาออก (จาก Email)"],["UPCOMING","รอทำงาน"]]){
       if(!Array.from(statusSelect.options).some(o=>o.value===value)){
         const option=document.createElement("option");option.value=value;option.textContent=label;statusSelect.appendChild(option);
       }
@@ -23435,7 +23435,7 @@ console.info("[TimeClock] FIX16BS Acting Manager Admin Center shortcut active");
             <td class="attendance-punch-cell-v6119 attendance-plan-cell-v61110 shift-2" data-att-col="shift_2_end"${attendanceTimeTipR2(r.shift_2_planned_end_at)}>${app()?.attendancePlannedCellV61110?.(r.shift_2_planned_end_at,2,"END",r)||"-"}</td>
             <td class="attendance-punch-cell-v6119 shift-2" data-att-col="shift_2_in"${attendanceTimeTipR2(r.shift_2_actual_in_at)}>${app()?.attendancePunchCellV6119?.(r.shift_2_actual_in_at,2,"IN")||"-"}</td>
             <td class="attendance-punch-cell-v6119 shift-2" data-att-col="shift_2_out"${attendanceTimeTipR2(r.shift_2_actual_out_at)}>${app()?.attendancePunchCellV6119?.(r.shift_2_actual_out_at,2,"OUT")||"-"}</td>
-            <td data-att-col="display_status"><span class="fc-badge ${badgeClass}">${esc(attendanceStatusText(r))}</span></td>
+            <td data-att-col="display_status"><span class="fc-badge ${badgeClass}"${app()?.attendanceEmailPreviewCodeR91H?.(r)?` title="ผลประเมินจาก Email ที่ตรวจสอบแล้ว ยังไม่บันทึกยอดขาดงานในฐานข้อมูล"`:""}>${esc(attendanceStatusText(r))}</span></td>
             <td data-att-col="net_work_minutes" class="text-right">${r._tc_readiness?"-":(app()?.attendanceMinutesToHourMinuteV61457?.(r.net_work_minutes||0) ?? "0.00")}</td>
             <td data-att-col="regular_minutes" class="text-right">${r._tc_readiness?"-":(app()?.attendanceMinutesToHourMinuteV61457?.(r.regular_minutes||0) ?? "0.00")}</td>
             <td data-att-col="overtime_minutes" class="text-right calc-ot${attendanceMetricToneR2(r,r.overtime_minutes)}${optionalClass("overtime_minutes")}">${r._tc_readiness?"-":(app()?.attendanceMinutesToHourMinuteV61457?.(r.overtime_minutes||0) ?? "0.00")}</td>
@@ -23494,7 +23494,7 @@ console.info("[TimeClock] FIX16BS Acting Manager Admin Center shortcut active");
       const preliminary=all.filter(r=>app()?.attendanceEmailPreviewCodeR91H?.(r)).length;
       const unknown=all.filter(r=>r._tc_readiness==="COVERAGE_UNKNOWN"&&!app()?.attendanceEmailPreviewCodeR91H?.(r)).length;
       const daysExpected=Math.round((Date.parse($("attEnd")?.value)-Date.parse($("attStart")?.value))/86400000)+1;
-      coverageEl.textContent=`${uniqueDays} วัน • ${uniqueEmployees} คน • รอ/ติดคิว ${pending} • ยังยืนยันไม่ได้ ${unknown} • ประเมินเบื้องต้น ${preliminary} (ไม่รวมยอดยืนยัน) • ล่าสุดมีผล ${dates.length?fmtDate(dates[dates.length-1]):"-"} • มีผลและไม่ติด GF ล่าสุด ${clear.length?fmtDate(clear[clear.length-1]):"-"}`+(uniqueEmployees===1&&uniqueDays<daysExpected?` • แสดง ${uniqueDays}/${daysExpected} วัน (ตรวจช่วงสิทธิ์/ตัวกรอง)`:"");
+      coverageEl.textContent=`${uniqueDays} วัน • ${uniqueEmployees} คน • รอ/ติดคิว ${pending} • ยังยืนยันไม่ได้ ${unknown} • ประเมินจาก Email ${preliminary} (ยังไม่บันทึกยอดขาดงาน) • ล่าสุดมีผล ${dates.length?fmtDate(dates[dates.length-1]):"-"} • มีผลและไม่ติด GF ล่าสุด ${clear.length?fmtDate(clear[clear.length-1]):"-"}`+(uniqueEmployees===1&&uniqueDays<daysExpected?` • แสดง ${uniqueDays}/${daysExpected} วัน (ตรวจช่วงสิทธิ์/ตัวกรอง)`:"");
     }
 
     $("attPageInfo").textContent=
