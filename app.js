@@ -26087,7 +26087,7 @@ console.info("[TimeClock] FIX16BS Acting Manager Admin Center shortcut active");
         rows.push({...raw,row_hash:key});
       });
       csvState.file=file;csvState.rows=rows;csvState.errors=errors;csvState.stats={rawRows:matrix.length,validRows:rows.length,fileDuplicates:dup,uniqueEmployees:employees.size,minDate,maxDate,invalidRows:errors.length,fileSize:file.size};
-      renderCsvPreview();csvStatus(errors.length?'ตรวจสอบแล้ว มีรายการผิดรูปแบบ':'ไฟล์พร้อมนำเข้า',errors.length?'error':'ready');$('timeCsvImportBtn').disabled=!rows.length;
+      renderCsvPreview();csvStatus(errors.length?'ตรวจสอบแล้ว มีรายการผิดรูปแบบ':'ไฟล์พร้อมนำเข้า',errors.length?'error':'ready');$('timeCsvImportBtn').disabled=!rows.length||!!errors.length;
     }catch(e){app()?.toast?.(e.message||String(e),'error');csvStatus('ตรวจสอบไฟล์ไม่สำเร็จ','error');}
     finally{app()?.hideLoading?.();}
   }
@@ -26117,33 +26117,44 @@ console.info("[TimeClock] FIX16BS Acting Manager Admin Center shortcut active");
     }
     return current;
   }
+  // R90A: server-side guarded CSV intake, existing GI/GF queue only.
+  // Never retry an ambiguous network failure; retry only the explicit lock response.
+  async function csvR90Rpc(name,args){
+    for(let attempt=0;attempt<6;attempt++){
+      try{return await rpc(name,args);}
+      catch(e){if(attempt===5||!(String(e?.code||'')==='55P03'&&String(e?.message||'').includes('R90_BUSY_RETRY')))throw e;
+        csvProgress(5,'ระบบกำลังประมวลผลอยู่ · รอคิวว่างเพื่อป้องกันข้อมูลชนกัน');
+        await new Promise(resolve=>setTimeout(resolve,800+attempt*700));}
+    }
+  }
   async function runCsvImport(){
     if(!csvState.rows.length||!csvState.stats)return app()?.toast?.('กรุณาตรวจสอบไฟล์ก่อน','error');
-    $('timeCsvImportBtn').disabled=true;$('timeCsvPreviewBtn').disabled=true;app()?.showLoading?.('กำลังเริ่มนำเข้า CSV...');
+    if(csvState.errors.length)return app()?.toast?.('กรุณาแก้ไขรายการผิดรูปแบบใน CSV ก่อนนำเข้า','error');
+    $('timeCsvImportBtn').disabled=true;$('timeCsvPreviewBtn').disabled=true;app()?.showLoading?.('กำลังนำเข้า CSV ผ่าน R90A...');
+    let uploaded=0,batchId=null;
     try{
-      const s=csvState.stats; const importStarted=performance.now();
+      const s=csvState.stats,importStarted=performance.now();
       const begun=await rpc('ta_begin_time_csv_import',{p_file_name:csvState.file.name,p_file_size:csvState.file.size,p_raw_rows:s.rawRows,p_valid_rows:s.validRows,p_file_duplicate_rows:s.fileDuplicates,p_min_date:s.minDate,p_max_date:s.maxDate,p_note:$('timeCsvImportNote')?.value||null});
-      const batchId=begun.id;csvState.batchId=batchId;let uploaded=0,inserted=0,dups=0,unmatched=0,conflicts=0;const size=1000;
+      batchId=begun.id;csvState.batchId=batchId;let inserted=0,dups=0,unmatched=0,conflicts=0,held=0;const size=200;
       for(let i=0;i<csvState.rows.length;i+=size){
-        const chunk=csvState.rows.slice(i,i+size);const r=await rpc('ta_import_time_csv_chunk',{p_batch_id:batchId,p_rows:chunk});
-        uploaded+=chunk.length;inserted+=Number(r.inserted_rows||0);dups+=Number(r.existing_duplicate_rows||0);unmatched+=Number(r.unmatched_employee_rows||0);conflicts+=Number(r.gps_conflict_rows||0);
-        csvProgress((uploaded/csvState.rows.length)*70,`ส่งข้อมูล ${fmt(uploaded)} / ${fmt(csvState.rows.length)} รายการ`);
+        const chunk=csvState.rows.slice(i,i+size);const r=await csvR90Rpc('ta_import_time_csv_chunk_r90',{p_batch_id:batchId,p_rows:chunk});
+        if(r?.r90_version!=='R90A'||Number(r.received_rows)!==chunk.length||Number(r.inserted_rows)+Number(r.existing_duplicate_rows)+Number(r.unmatched_employee_rows)+Number(r.r90_held_rows)!==chunk.length)throw new Error('R90: ผลตรวจจำนวนแถวไม่ตรงกัน');
+        uploaded+=chunk.length;inserted+=Number(r.inserted_rows||0);dups+=Number(r.existing_duplicate_rows||0);unmatched+=Number(r.unmatched_employee_rows||0);conflicts+=Number(r.gps_conflict_rows||0);held+=Number(r.r90_held_rows||0);
+        csvProgress((uploaded/csvState.rows.length)*90,`ส่งข้อมูล ${fmt(uploaded)} / ${fmt(csvState.rows.length)} รายการ · พักตรวจสอบ ${fmt(held)}`);
         [['timeCsvUploadedRows',uploaded],['timeCsvInsertedRows',inserted],['timeCsvExistingDuplicates',dups],['timeCsvUnmatchedRows',unmatched],['timeCsvGpsConflicts',conflicts]].forEach(([id,v])=>{if($(id))$(id).textContent=fmt(v)});
       }
-      const finished=await rpc('ta_finish_time_csv_import',{p_batch_id:batchId}); const uploadSeconds=Math.round((performance.now()-importStarted)/1000); let job=null;
-      if($('timeCsvRebuildAttendance')?.checked)job=await runAttendanceJob(s.minDate,s.maxDate,batchId);else csvProgress(100,'นำเข้า CSV สำเร็จ');
-      if (job && ['COMPLETED','COMPLETED_WITH_ERRORS'].includes(String(job.status||''))) {
-        window.TimeClockConsistencyV61415?.invalidateAll?.();
-      }
-      const jobStatus=String(job?.status||'NOT_REQUESTED').toUpperCase();
-      const jobOK=jobStatus==='COMPLETED';
-      const warn=jobOK?'':`<div class="mobileta-import-warning"><strong>${jobStatus==='NOT_REQUESTED'?'ยังไม่ได้ยืนยันผล Attendance':'Attendance: '+esc(jobStatus)}</strong><div>ตรวจสถานะจริงที่เมนูประมวลผล Attendance / Supabase</div></div>`;
-      $('timeCsvResultPanel').innerHTML=`<div class="mobileta-result-card"><h3>นำเข้าข้อมูลลงเวลา CSV เรียบร้อย</h3><p>นำเข้าข้อมูลลงเวลาสำเร็จ • ${fmt(uploadSeconds)} วินาที | รวมขั้นตอนที่เรียกจากหน้านี้ ${fmt(Math.round((performance.now()-importStarted)/1000))} วินาที</p><p>Batch ${esc(batchId)} • ผล Attendance แยกจากการนำเข้า</p>${warn}<div class="mobileta-result-grid"><div><span>เพิ่มใหม่</span><strong>${fmt(finished.inserted_rows)}</strong></div><div><span>ซ้ำฐานข้อมูล</span><strong>${fmt(finished.existing_duplicate_rows)}</strong></div><div><span>ไม่พบพนักงาน</span><strong>${fmt(finished.unmatched_employee_rows)}</strong></div><div><span>GPS Conflict</span><strong>${fmt(finished.gps_conflict_rows)}</strong></div><div><span>Attendance Job</span><strong>${esc(job?.status||'ไม่ได้ประมวลผล')}</strong></div><div><span>ช่วงวันที่</span><strong>${fmtDate(finished.min_date)}–${fmtDate(finished.max_date)}</strong></div></div></div>`;
-      if(jobOK){csvProgress(100,'นำเข้าและ Attendance Job เสร็จแล้ว');csvStatus('นำเข้าและ Job สำเร็จ','ready');app()?.toast?.('นำเข้า CSV และ Attendance Job สำเร็จ','success');}
-      else {const msg=jobStatus==='NOT_REQUESTED'?'นำเข้าสำเร็จ • ยังไม่ได้ยืนยันผล Attendance':'นำเข้าสำเร็จ • Attendance '+jobStatus; csvProgress(100,msg);csvStatus(msg,jobStatus==='NOT_REQUESTED'?'ready':'neutral');app()?.toast?.(msg,jobStatus==='NOT_REQUESTED'?'success':'warning');}
-      await loadCsvHistory();
-    }catch(e){$('timeCsvResultPanel').innerHTML=`<div class="mobileta-result-card error"><h3>นำเข้าข้อมูลไม่สำเร็จ</h3><p>${esc(e.message||String(e))}</p></div>`;csvStatus('นำเข้าไม่สำเร็จ','error');app()?.toast?.(e.message||String(e),'error');}
-    finally{app()?.hideLoading?.();$('timeCsvImportBtn').disabled=!csvState.rows.length;$('timeCsvPreviewBtn').disabled=false;}
+      const finished=await csvR90Rpc('ta_finish_time_csv_import_r90',{p_batch_id:batchId});
+      if(finished?.r90_version!=='R90A'||finished.status!=='COMPLETED'||finished.attendance_finalized!==false)throw new Error('R90: ไม่สามารถยืนยันผลนำเข้าได้');
+      held=Number(finished.r90_held_rows||0);const queued=Number(finished.r90_duplicate_requeue_employee_days||0),uploadSeconds=Math.round((performance.now()-importStarted)/1000);
+      const holdNames={HOLD_MODE_CONFLICT:'เวลาเดียวกัน แต่ประเภทเข้า/ออกขัดแย้ง',HOLD_EXISTING_DUPLICATES:'ข้อมูลเดิมมีรายการซ้ำที่ต้องตรวจ',HOLD_CROSS_SOURCE_MINUTE:'เวลา CSV และ Email ในนาทีเดียวกัน แต่ต่างวินาที',HOLD_PROTECTED:'ติดรอบปิด / การรับรอง / ข้อมูลที่ต้องรักษา'};
+      const holds=Object.entries(finished.r90_status_counts||{}).filter(([k])=>k.startsWith('HOLD_')).map(([k,v])=>`<div><span>${esc(holdNames[k]||k)}</span><strong>${fmt(v)}</strong></div>`).join('');
+      const warn=`<div class="mobileta-import-warning"><strong>นำเข้าข้อมูลเสร็จแล้ว แต่ยังไม่ใช่ผล Attendance ที่ยืนยัน</strong><div>Worker GI/GF ประมวลผลอัตโนมัติเมื่อถึงเงื่อนไข ไม่ต้องสร้าง Rebuild Job ซ้ำ · ตรวจที่ Attendance Recovery Monitor</div>${held?'<div>รายการพักตรวจสอบจะถูกเก็บเป็นหลักฐาน ไม่เขียนทับเวลาจริง</div>':''}</div>`;
+      $('timeCsvResultPanel').innerHTML=`<div class="mobileta-result-card"><h3>ผลนำเข้า CSV · R90A</h3><p>ตรวจสอบและรับข้อมูล ${fmt(uploaded)} รายการ • ${fmt(uploadSeconds)} วินาที</p><p>Batch ${esc(batchId)}</p>${warn}<div class="mobileta-result-grid"><div><span>เพิ่มเวลาใหม่</span><strong>${fmt(finished.inserted_rows)}</strong></div><div><span>รายการซ้ำ</span><strong>${fmt(finished.existing_duplicate_rows)}</strong></div><div><span>พักตรวจสอบ (แถว CSV)</span><strong>${fmt(held)}</strong></div><div><span>ไม่พบพนักงาน</span><strong>${fmt(finished.unmatched_employee_rows)}</strong></div><div><span>GPS Conflict</span><strong>${fmt(finished.gps_conflict_rows)}</strong></div><div><span>ส่งกลับเข้าคิวเพิ่ม (พนักงาน-วัน)</span><strong>${fmt(queued)}</strong></div><div><span>ช่วงวันที่</span><strong>${fmtDate(finished.min_date)}–${fmtDate(finished.max_date)}</strong></div>${holds}</div></div>`;
+      const msg=held||Number(finished.unmatched_employee_rows||0)?'รับข้อมูลแล้ว · มีรายการรอตรวจสอบ':'รับข้อมูลแล้ว · รอ Worker ประมวลผล Attendance';
+      csvProgress(100,msg);csvStatus(msg,held?'neutral':'ready');app()?.toast?.(msg,held?'warning':'success');
+      window.TimeClockConsistencyV61415?.invalidateAll?.();await loadCsvHistory();
+    }catch(e){$('timeCsvResultPanel').innerHTML=`<div class="mobileta-result-card error"><h3>นำเข้าไม่ครบ / ยังไม่ยืนยันผล Batch</h3><p>${esc(e.message||String(e))}</p><p>Batch ${esc(batchId||'-')} · แถวที่ได้รับผลตอบกลับแล้ว ${fmt(uploaded)} รายการ</p><p>บางชุดอาจบันทึกแล้ว ห้ามสรุปว่าทั้งไฟล์ล้มเหลวหรือกู้คืนเสร็จ ให้ตรวจประวัติการนำเข้าและ Monitor ก่อน</p></div>`;csvStatus('นำเข้าไม่ครบ · โปรดตรวจ Batch','error');app()?.toast?.(e.message||String(e),'error');}
+    finally{app()?.hideLoading?.();$('timeCsvImportBtn').disabled=!csvState.rows.length||!!csvState.errors.length;$('timeCsvPreviewBtn').disabled=false;}
   }
   async function loadCsvHistory(){
     const body =
