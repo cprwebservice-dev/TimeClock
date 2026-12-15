@@ -2305,9 +2305,26 @@ window.tcIsDayShiftCode = value =>
       };
     }
 
+    // R91G: do not infer absence from a failed multi-segment metadata read.
+    function attendanceSplitMetaRequiredR91G(row) {
+  const mode=String(row?.schedule_rule_mode||row?.work_mode_code||row?.effective_work_mode_code||'').trim().toUpperCase();
+  const template=String(row?.daily_work_template_code||row?.effective_work_template_code||row?.template_code||row?.employee_default_template_code||'').trim().toUpperCase();
+  const paidCount=row?.paid_segment_count;
+  return ['NORMAL_LATE_CUSTOMER','SPLIT_WAIT_NIGHT'].includes(mode)||['SPLIT_FLEX','EARLY_SPLIT_FLEX'].includes(template)||Number(paidCount??row?.segment_count??0)>1||Boolean(row?.shift_2_planned_start_at||row?.second_segment_start||row?.customer_window_start);
+}
+    function attendanceSplitMetaHoldR91G(row) {
+  const certified=String(row?.certification_status||'').trim().toUpperCase()==='CERTIFIED'&&row?.certified_start_at&&row?.certified_end_at;
+  return Boolean(row?._tc_split_meta_unavailable_r91g&&!certified);
+}
+    function attendanceSplitMetaVerifiedR91G(meta) {
+  return Boolean(meta && Number(meta.paid_segment_count||0)>=2 && meta.shift_2_planned_start_at &&
+    ['shift_1_actual_in_at','shift_1_actual_out_at','shift_2_actual_in_at','shift_2_actual_out_at'].every(k=>Object.prototype.hasOwnProperty.call(meta,k)));
+}
+
     function attendanceMonthReadinessR1(r) {
       // R11: never infer absence from missing punches when the server holds evaluation.
       if([r?.calculation_status,r?.display_status,r?.attendance_policy_status].some(x=>String(x||"").toUpperCase()==="COVERAGE_UNKNOWN")) return "COVERAGE_UNKNOWN";
+      if(attendanceSplitMetaHoldR91G(r)) return "COVERAGE_UNKNOWN";
       if(!r?._tc_month_view) return null;
       if(!r._tc_month_meta || r._tc_calendar_gap) return "COVERAGE_UNKNOWN";
       const date=String(r.work_date||"").slice(0,10), today=r._tc_today_bkk;
@@ -2914,7 +2931,10 @@ window.tcIsDayShiftCode = value =>
     ) {
       if (!Array.isArray(rows) || !rows.length) return rows;
 
-      rows.forEach(attendanceSeedSingleSegmentMetaV61463);
+      rows.forEach(row => {
+        attendanceSeedSingleSegmentMetaV61463(row);
+        row._tc_split_meta_unavailable_r91g = attendanceSplitMetaRequiredR91G(row);
+      });
 
       if (!state.client) return rows;
 
@@ -2952,8 +2972,7 @@ window.tcIsDayShiftCode = value =>
         // times out. Base Attendance remains canonical; special details can retry
         // when the user opens a narrower employee/day view.
         console.warn('Attendance special punch metadata V6.14.63 deferred:', error);
-        sanitizeCrossMidnightPunchOwnershipV61452(rows);
-        return rows;
+        // Keep successful chunks; unresolved split rows stay COVERAGE_UNKNOWN.
       }
 
       specialRows.forEach(row => {
@@ -2962,6 +2981,7 @@ window.tcIsDayShiftCode = value =>
         if (!meta) return;
         Object.assign(row, meta);
         if (meta.effective_work_template_code) row.template_code = meta.effective_work_template_code;
+        row._tc_split_meta_unavailable_r91g = attendanceSplitMetaRequiredR91G(row) && !attendanceSplitMetaVerifiedR91G(meta);
       });
 
       sanitizeCrossMidnightPunchOwnershipV61452(rows);
