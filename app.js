@@ -2321,7 +2321,33 @@ window.tcIsDayShiftCode = value =>
     ['shift_1_actual_in_at','shift_1_actual_out_at','shift_2_actual_in_at','shift_2_actual_out_at'].every(k=>Object.prototype.hasOwnProperty.call(meta,k)));
 }
 
+    // R93. Only accept current server evidence for a scoped, single-shift calendar row.
+    function attendanceGapKindR93(r) {
+      const kind=r?._tc_gap_evidence_r93;
+      if (!kind || !r._tc_month_view || r._tc_month_meta!==true || r._tc_calendar_gap || r._tc_queue_blocked ||
+          !r._tc_today_bkk || !r.work_date || String(r.work_date).slice(0,10)>=r._tc_today_bkk ||
+          r.leave_request_id || r.leave_type_code || r.is_full_day_leave || r.certificate_id || r.time_correction_request_id ||
+          r.confirmed_at || r.locked_at || r.certified_start_at || r.certified_end_at ||
+          String(r.certification_status||'').toUpperCase()==='CERTIFIED' ||
+          attendanceSplitMetaRequiredR91G(r) || attendanceSplitMetaHoldR91G(r)) return null;
+      const type=String(r.day_type||'').toUpperCase(), p=attendancePunchStateV61120(r);
+      if (p.shift2Required || p.shift2In || p.shift2Out || p.complete) return null;
+      if (kind==='WAIT_NEXT_EXPORT' || kind==='NIGHT_MISSING_OUT') {
+        return r._tc_has_calc===true && type==='WORKDAY' && r.calculation_status==='COVERAGE_UNKNOWN' &&
+          p.shift1In && !p.shift1Out && (kind==='WAIT_NEXT_EXPORT'||!r._tc_queue_pending) ? kind : null;
+      }
+      if (r._tc_has_calc!==false || r._tc_queue_pending || p.anyPunch || r._attendance_has_persisted_row_v61462 ||
+          r.calculation_status==='COVERAGE_UNKNOWN' || r.calculation_status==='CALC_BLOCKED') return null;
+      if (kind==='EMPTY_HOLIDAY' && ['HOLIDAY','PUBLIC_HOLIDAY'].includes(type) &&
+          !/^(STD|S043|S134|S135)$/i.test(String(r.assigned_shift_code||''))) return kind;
+      if (kind==='EMPTY_WORKDAY' && type==='WORKDAY' && !r.is_public_holiday && !r.is_weekly_off &&
+          !['LV','HOL','OFF','OSTD','OS043','OS134','OS135'].includes(String(r.assigned_shift_code||r.effective_shift_code||r.shift_code||'').toUpperCase())) return kind;
+      return null;
+    }
     function attendanceMonthReadinessR1(r) {
+      const gapR93=attendanceGapKindR93(r);
+      if(gapR93==="EMPTY_HOLIDAY") return null;
+      if(gapR93==="EMPTY_WORKDAY") return "COVERAGE_UNKNOWN";
       // R11: never infer absence from missing punches when the server holds evaluation.
       if([r?.calculation_status,r?.display_status,r?.attendance_policy_status].some(x=>String(x||"").toUpperCase()==="COVERAGE_UNKNOWN")) return "COVERAGE_UNKNOWN";
       if(attendanceSplitMetaHoldR91G(r)) return "COVERAGE_UNKNOWN";
@@ -2556,7 +2582,7 @@ window.tcIsDayShiftCode = value =>
           || ['WEEKLY_OFF','COMP_OFF','HOLIDAY','PUBLIC_HOLIDAY','DAY_OFF'].includes(dayType)
         )
       );
-      const dayOff = !leave && (attendanceConfirmedOffdayR92(row) || naturalDayOff);
+      const dayOff = !leave && (attendanceGapKindR93(row)==="EMPTY_HOLIDAY" || attendanceConfirmedOffdayR92(row) || naturalDayOff);
 
       const punchState = attendancePunchStateV61120(row);
       const workDate = String(row?.work_date || '').slice(0,10);
@@ -2685,6 +2711,9 @@ window.tcIsDayShiftCode = value =>
 
     // R91H: verified email preview is display-only, not certified attendance.
     function attendanceEmailPreviewCodeR91H(r) {
+      const gapR93=attendanceGapKindR93(r);
+      if (gapR93==="EMPTY_WORKDAY") return "PRELIMINARY_MISSING_BOTH";
+      if (gapR93==="NIGHT_MISSING_OUT") return "PRELIMINARY_MISSING_OUT";
       if (!r?._tc_month_view || r._tc_month_meta!==true || r._tc_calendar_gap || r._tc_has_calc!==true ||
           r._tc_queue_pending || r._tc_queue_blocked || r._tc_email_eval_provisional_r91h!==true ||
           String(r.calculation_status||'').toUpperCase()!=='COVERAGE_UNKNOWN' ||
@@ -2701,6 +2730,9 @@ window.tcIsDayShiftCode = value =>
       return r._tc_email_eval_r91h===expected?expected:null;
     }
     function attendanceDisplayLabel(r) {
+      const gapR93=typeof r==="string"?null:attendanceGapKindR93(r);
+      if(gapR93==="WAIT_NEXT_EXPORT") return "รอไฟล์เวลาออก";
+      if(gapR93==="EMPTY_HOLIDAY") return "วันหยุด";
       const preliminary=typeof r==="string"?null:attendanceEmailPreviewCodeR91H(r);
       if(preliminary) return ({
         PRELIMINARY_MISSING_BOTH:"ขาดงาน",
@@ -7637,6 +7669,7 @@ window.tcIsDayShiftCode = value =>
           _tc_month_meta:base._tc_month_meta===true,
           _tc_calendar_gap:base._tc_calendar_gap===true,
           _tc_has_calc:base._tc_has_calc,
+          _tc_gap_evidence_r93:base._tc_gap_evidence_r93,
           _tc_queue_pending:base._tc_queue_pending,
           _tc_queue_blocked:base._tc_queue_blocked,
           _tc_aw_updated:base._tc_aw_updated,
@@ -8258,7 +8291,7 @@ window.tcIsDayShiftCode = value =>
             if(wantedStatus==="COVERAGE_UNKNOWN") return row._tc_readiness===wantedStatus&&!previewR91H;
             if (["PENDING_CALC","CALC_BLOCKED","IN_PROGRESS","UPCOMING"].includes(wantedStatus)) return row._tc_readiness===wantedStatus;
             if (wantedStatus === 'DAY_OFF') return flags.dayOff;
-            if (wantedStatus === 'ABSENCE') return flags.absence;
+            if (wantedStatus === 'ABSENCE') return flags.absence || previewR91H==="PRELIMINARY_MISSING_BOTH";
             if (wantedStatus === 'LATE') return flags.late;
             if (wantedStatus === 'EARLY_LEAVE') return flags.early;
             if (wantedStatus === 'LATE_AND_EARLY_LEAVE') return flags.late && flags.early;
