@@ -10897,24 +10897,30 @@ window.tcIsDayShiftCode = value =>
       const start=String(startDate||'')<'2026-12-01'?'2026-12-01':String(startDate||'');
       const end=String(endDate||'')>todayISO()?todayISO():String(endDate||'');
       const days=(Date.parse(end)-Date.parse(start))/86400000+1;
-      if(!codes.length||codes.length>20||!Number.isFinite(days)||days<1||days>31)return result;
+      // R104B: bounded pilot expansion. At most 60 employees and 15 sequential
+      // requests per view. Each server invocation remains limited to 20 x 7.
+      if(!codes.length||codes.length>60||!Number.isFinite(days)||days<1||days>31)return result;
+      const ranges=attendanceChunkRanges(start,end,7);
+      const batches=[];
+      for(let offset=0;offset<codes.length;offset+=20)batches.push(codes.slice(offset,offset+20));
+      if(ranges.length*batches.length>15)return result;
       result.attempted=true;
-      for(const range of attendanceChunkRanges(start,end,7)){
+      for(const range of ranges)for(const batch of batches){
         try{
           const response=await state.client.rpc('ta_get_attendance_month_calendar_r91h',{
-            p_start_date:range.start,p_end_date:range.end,p_zone:null,p_department:null,p_org_id:null,p_emp_codes:codes
+            p_start_date:range.start,p_end_date:range.end,p_zone:null,p_department:null,p_org_id:null,p_emp_codes:batch
           });
           if(response.error||!Array.isArray(response.data))continue;
           for(const item of response.data){
             const code=String(item?.emp_code||'').trim(),date=String(item?.work_date||'').slice(0,10);
-            if(!codes.includes(code)||date<range.start||date>range.end||item._tc_month_meta!==true)continue;
+            if(!batch.includes(code)||date<range.start||date>range.end||item._tc_month_meta!==true)continue;
             const meta={};
             for(const k of ['_tc_month_meta','_tc_calendar_gap','_tc_has_calc','_tc_queue_pending','_tc_queue_blocked','_tc_aw_updated','_tc_today_bkk','_tc_now_bkk','_tc_gap_evidence_r93','_tc_email_eval_r91h','_tc_email_eval_provisional_r91h']){
               if(Object.prototype.hasOwnProperty.call(item,k))meta[k]=item[k];
             }
             result.rows.set(code+'|'+date,meta);
           }
-        }catch(error){console.warn('Schedule R104A calendar coverage unavailable',range.start,range.end);}
+        }catch(error){console.warn('Schedule R104B calendar coverage unavailable',range.start,range.end);}
       }
       return result;
     }
@@ -15665,6 +15671,14 @@ window.tcIsDayShiftCode = value =>
         ensureScheduleTimeAttendanceV6146(period, rows);
       }
 
+      const scopeCountR104B=new Set((rows||[]).map(r=>String(r?.emp_code||'').trim()).filter(Boolean)).size;
+      const noteR104B=$('r103ScheduleTimeNote');
+      if(noteR104B){
+        const basic='รอประเมิน = ข้อมูลเวลาหรือผลประมวลผลยังไม่พร้อม ไม่ใช่ผลขาดงาน หากต้องการยืนยันให้ตรวจรายละเอียดเวลาทำงาน';
+        noteR104B.textContent=scopeCountR104B>60
+          ? basic+' · ขอบเขตเกิน 60 คน: ใช้มุมมองเวลารุ่นเดิม เลือกหน่วยงานหรือทีมย่อยเพื่ออ่านสถานะ R91H เพิ่มเติม'
+          : basic;
+      }
       const attendanceMap = new Map();
       (scheduleTimeAttendanceStateV6146.rows || []).forEach(row => {
         const emp = String(row?.emp_code || '').trim();
