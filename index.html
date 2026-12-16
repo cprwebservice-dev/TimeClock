@@ -15,6 +15,7 @@
 <link href="./app.css?v=6.16-team-min1-multiunit-20261202" rel="stylesheet"/>
 <link href="./ux-r101.css?v=20261216-r101" rel="stylesheet"/>
 <link href="./ux-r102.css?v=20261216-r102" rel="stylesheet"/>
+<link href="./ux-r103.css?v=20261216-r103" rel="stylesheet"/>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style id="team-membership-r7-ui">
 #teamMembershipOrgPickerR1{flex:0 0 auto;margin:0 10px 6px;padding:6px 9px;border:1px solid currentColor;border-color:var(--border,#94a3b866);border-radius:8px;font-size:12px;min-width:0}
@@ -960,6 +961,7 @@
 </div>
 
 <div class="schedule-team-toolbar">
+<div id="r103ScheduleTimeNote" class="r103-schedule-note" hidden>รอประเมิน = ข้อมูลเวลาหรือผลประมวลผลยังไม่พร้อม ไม่ใช่ผลขาดงาน หากต้องการยืนยันให้ตรวจรายละเอียดเวลาทำงาน</div>
 <div class="schedule-team-tip" id="scheduleTeamTipV6146">มุมมองทีมเหมาะสำหรับดูภาพรวมการครอบคลุมกำลังคน ก่อนเจาะลงไปดูรายบุคคล</div>
 <div class="schedule-team-stats">
 <div class="schedule-mini-kpi"><span>ทีมที่แสดง</span><strong id="scheduleTeamVisibleCount" data-value="0">0</strong></div>
@@ -2640,7 +2642,7 @@
 
 <!-- Time Certification Modal V6.11.39 -->
 <div class="modal-backdrop hidden time-certification-backdrop-v61139" id="timeCertificationModal" aria-hidden="true">
-  <div class="modal large time-certification-modal-v61139">
+  <div class="modal large time-certification-modal-v61139" role="dialog" aria-modal="true" aria-labelledby="timeCertificationTitle" aria-describedby="r103CertificationHelp">
     <div class="modal-header time-certification-modal-head-v61139">
       <div><span class="eyebrow">TIME CERTIFICATION</span><h3 id="timeCertificationTitle">รับรองเวลาทำงาน</h3><p id="timeCertificationSubtitle">Manager / HR Admin</p></div>
       <button class="btn btn-light btn-icon" id="timeCertificationClose" type="button" aria-label="ปิด">×</button>
@@ -2648,6 +2650,7 @@
     <div class="modal-body time-certification-body-v61139">
       <input id="timeCertificationEmpCode" type="hidden"/><input id="timeCertificationWorkDate" type="hidden"/>
       <div class="time-cert-context-v61139" id="timeCertificationContext"></div>
+      <p id="r103CertificationHelp" class="r103-cert-help">ตรวจวันที่ กะ เวลาเข้า–ออก และเหตุผลก่อนบันทึก เวลาแสดงจากข้อมูลที่ระบบมี ณ ขณะนี้</p>
       <div class="employee-request-context-v61494 hidden" id="employeeRequestTimeCertContextV61494"></div>
       <div class="time-cert-columns-v61139">
         <section class="time-cert-card-v61139">
@@ -2657,23 +2660,23 @@
         <section class="time-cert-card-v61139 emphasis">
           <div class="time-cert-section-title-v61139"><span>2</span><div><strong>เวลาที่รับรอง</strong><small>เวลาเริ่มต้องไม่ก่อนเวลาเริ่มกะ • เวลาสิ้นสุดเกินกะได้</small></div></div>
           <div class="form-row">
-            <div class="field"><label>วันที่เริ่มรับรอง</label><input class="input" id="timeCertificationStartDate" type="date" readonly/></div>
-            <div class="field"><label>เวลาเริ่มรับรอง *</label><input class="input" id="timeCertificationStartTime" type="time"/></div>
+            <div class="field"><label for="timeCertificationStartDate">วันที่เริ่มรับรอง</label><input class="input" id="timeCertificationStartDate" type="date" readonly/></div>
+            <div class="field"><label for="timeCertificationStartTime">เวลาเริ่มรับรอง *</label><input class="input" id="timeCertificationStartTime" type="time"/></div>
           </div>
           <div class="form-row">
-            <div class="field"><label>วันที่สิ้นสุด *</label><input class="input" id="timeCertificationEndDate" type="date"/></div>
-            <div class="field"><label>เวลาสิ้นสุดรับรอง *</label><input class="input" id="timeCertificationEndTime" type="time"/><small class="time-cert-end-limit-v61145" id="timeCertificationEndLimitHint"></small></div>
+            <div class="field"><label for="timeCertificationEndDate">วันที่สิ้นสุด *</label><input class="input" id="timeCertificationEndDate" type="date"/></div>
+            <div class="field"><label for="timeCertificationEndTime">เวลาสิ้นสุดรับรอง *</label><input class="input" id="timeCertificationEndTime" type="time"/><small class="time-cert-end-limit-v61145" id="timeCertificationEndLimitHint"></small></div>
           </div>
-          <div class="time-cert-duration-v61139" id="timeCertificationDuration"></div>
+          <div class="time-cert-duration-v61139" id="timeCertificationDuration"></div><small class="r103-cert-duration-caption">ช่วงเวลาที่รับรอง ก่อนคำนวณเวลาพักและชั่วโมงสุทธิ</small>
         </section>
       </div>
       <section class="time-cert-card-v61139 reason-card">
         <div class="time-cert-section-title-v61139"><span>3</span><div><strong>เหตุผลและผู้รับรอง</strong><small>เลือกเหตุผลจาก Master ที่ HR Admin กำหนด</small></div></div>
         <div class="form-row">
-          <div class="field"><label>เหตุผลการรับรองเวลา *</label><div class="time-cert-reason-picker-v61139"><input class="input" id="timeCertificationReasonSearch" type="search" placeholder="ค้นหารหัสหรือเหตุผล เช่น W10 / ไม่ได้รูดบัตร" autocomplete="off"/><select class="select" id="timeCertificationReason"><option value="">กำลังโหลดเหตุผล...</option></select></div></div>
-          <div class="field"><label>ผู้รับรอง</label><input class="input" id="timeCertificationApprover" readonly/></div>
+          <div class="field"><label for="timeCertificationReason">เหตุผลการรับรองเวลา *</label><div class="time-cert-reason-picker-v61139"><input class="input" id="timeCertificationReasonSearch" type="search" placeholder="ค้นหารหัสหรือเหตุผล เช่น W10 / ไม่ได้รูดบัตร" autocomplete="off"/><select class="select" id="timeCertificationReason"><option value="">กำลังโหลดเหตุผล...</option></select></div></div>
+          <div class="field"><label for="timeCertificationApprover">ผู้รับรอง</label><input class="input" id="timeCertificationApprover" readonly/></div>
         </div>
-        <div class="field"><label>หมายเหตุ <span id="timeCertificationNoteRequired"></span></label><textarea class="textarea" id="timeCertificationNote" placeholder="รายละเอียดเพิ่มเติม / กรณี W90 ต้องระบุเหตุผล"></textarea></div>
+        <div class="field"><label for="timeCertificationNote">หมายเหตุ <span id="timeCertificationNoteRequired"></span></label><textarea class="textarea" id="timeCertificationNote" placeholder="รายละเอียดเพิ่มเติม / กรณี W90 ต้องระบุเหตุผล"></textarea></div>
       </section>
       <div class="time-cert-rule-v61139" id="timeCertificationRule"><span>i</span><div><strong>กติกาการรับรอง</strong><small>เวลาเริ่มรับรองต้องไม่ก่อนเวลาเริ่มกะ และเวลาสิ้นสุดรับรองสามารถเกินเวลาสิ้นสุดกะได้ตามเวลาปฏิบัติงานจริง</small></div></div>
       <div class="time-cert-existing-v61139 hidden" id="timeCertificationExisting"></div>
@@ -3710,10 +3713,11 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" referrerpolicy="no-referrer"></script>
-<script src="./app.js?v=6.16-r93-20261216"></script>
+<script src="./app.js?v=6.16-r103-20261216"></script>
 <script src="./attendance-recovery-r88.js?v=20261216-r98"></script>
 <script src="./attendance-evaluation-r96.js?v=20261216-r101"></script>
 <script src="./ux-r101.js?v=20261216-r101"></script>
 <script src="./ux-r102.js?v=20261216-r102"></script>
+<script src="./ux-r103.js?v=20261216-r103"></script>
 </body>
 </html>

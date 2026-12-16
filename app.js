@@ -10888,12 +10888,27 @@ window.tcIsDayShiftCode = value =>
       loading: false
     };
 
+    // R103 — display-only readiness for the legacy schedule readers; never changes stored attendance or certification.
+    function scheduleAttendanceReadinessR103(row, flags=attendancePolicyFlagsV61428(row), workDate=row?.work_date) {
+      if(!row || flags.leave || flags.dayOff || flags.upcoming || scheduleIsSuspendedV616ba(row)) return null;
+      const readiness=attendanceMonthReadinessR1(row);
+      if(readiness && readiness!=='UPCOMING') return readiness;
+      const date=String(workDate||'').slice(0,10);
+      // These views do not receive the canonical coverage metadata for every row.
+      // Until received, today's incomplete punches alone are not evidence of absence.
+      if(date===todayISO() && flags.plannedWork && !flags.punchState.complete &&
+        !row.confirmed_at && !row.locked_at && !row.certificate_id && String(row.certification_status||'').toUpperCase()!=='CERTIFIED')
+        return 'WAIT_TODAY';
+      return null;
+    }
+
     function scheduleTeamAttendanceStatus(row) {
       if(scheduleIsSuspendedV616ba(row))return 'SUSPENSION';
       const flags = attendancePolicyFlagsV61428(row);
       if (flags.leave) return 'LEAVE';
       if (flags.dayOff) return 'OFF';
       if (flags.upcoming) return 'UPCOMING';
+      if (scheduleAttendanceReadinessR103(row,flags)) return 'PENDING';
       if (flags.absence) return 'ABSENCE';
       if (flags.late) return 'LATE';
       return 'NORMAL';
@@ -10907,8 +10922,9 @@ window.tcIsDayShiftCode = value =>
         OFF:{label:'หยุด',tone:'off'},
         LEAVE:{label:'ลา',tone:'leave'},
         SUSPENSION:{label:'พักงาน',tone:'suspension'},
-        UPCOMING:{label:'รอทำงาน',tone:'upcoming'}
-      })[status] || {label:'ปกติ',tone:'normal'};
+        UPCOMING:{label:'รอทำงาน',tone:'upcoming'},
+        PENDING:{label:'รอประเมินเวลา',tone:'upcoming'}
+      })[status] || {label:'ยังยืนยันข้อมูลไม่ได้',tone:'upcoming'};
     }
 
     function scheduleTeamActualTime(row, side) {
@@ -11598,7 +11614,7 @@ window.tcIsDayShiftCode = value =>
       const mins = Math.round((endMs - startMs) / 60000);
       const nextDay = endDate > startDate;
       box.className = 'time-cert-duration-v61139 valid';
-      box.innerHTML = `<span>✓</span><b>${safe(minutesToHours(mins))}</b><small>${nextDay ? `สิ้นสุดวันถัดไป +${Math.max(1,Math.round((new Date(endDate)-new Date(startDate))/86400000))} วัน` : 'ภายในวันเดียวกัน'}</small>`;
+      box.innerHTML = `<span>✓</span><b>${safe(minutesToHours(mins))} ชม.</b><small>${nextDay ? `สิ้นสุดวันถัดไป +${Math.max(1,Math.round((new Date(endDate)-new Date(startDate))/86400000))} วัน` : 'ภายในวันเดียวกัน'}</small>`;
     }
 
     async function timeCertificationPeriodMetaV61139(workDate) {
@@ -12781,7 +12797,7 @@ window.tcIsDayShiftCode = value =>
         off: status === 'OFF',
         leave: status === 'LEAVE',
         suspension: status === 'SUSPENSION',
-        pending: status === 'UPCOMING'
+        pending: status === 'UPCOMING' || status === 'PENDING'
       };
     }
 
@@ -12891,7 +12907,8 @@ window.tcIsDayShiftCode = value =>
     }
 
     function scheduleTeamIsEarlyV6147(row) {
-      return attendancePolicyFlagsV61428(row).early;
+      const flags=attendancePolicyFlagsV61428(row);
+      return !scheduleAttendanceReadinessR103(row,flags) && flags.early;
     }
 
     function scheduleTeamDrawerMatchesFilterV6147(row, filterKey) {
@@ -12908,7 +12925,7 @@ window.tcIsDayShiftCode = value =>
       if (!list || !summary || !filters) return;
 
       const rows = scheduleTeamDrawerState.rows || [];
-      const counts = {ALL: rows.length, NORMAL:0, LATE:0, ABSENCE:0, EARLY:0, SUSPENSION:0, OFF:0, LEAVE:0, UPCOMING:0};
+      const counts = {ALL: rows.length, NORMAL:0, LATE:0, ABSENCE:0, EARLY:0, SUSPENSION:0, OFF:0, LEAVE:0, UPCOMING:0, PENDING:0};
       rows.forEach(row => {
         const status = scheduleTeamAttendanceStatus(row);
         counts[status] = (counts[status] || 0) + 1;
@@ -12924,7 +12941,8 @@ window.tcIsDayShiftCode = value =>
         ['SUSPENSION','พักงาน','suspension'],
         ['OFF','หยุด','off'],
         ['LEAVE','ลา','leave'],
-        ['UPCOMING','รอทำงาน','upcoming']
+        ['UPCOMING','รอทำงาน','upcoming'],
+        ['PENDING','รอประเมินเวลา','upcoming']
       ];
       summary.innerHTML = cards.slice(0,7).map(([key,label,tone]) => `<button type="button" class="team-drawer-kpi tone-${tone} ${scheduleTeamDrawerState.filter===key?'active':''}" data-team-drawer-filter="${key}"><span>${safe(label)}</span><strong>${safe(formatNumber(counts[key] || 0))}</strong></button>`).join('');
       filters.innerHTML = cards.map(([key,label,tone]) => `<button type="button" class="team-drawer-filter-chip tone-${tone} ${scheduleTeamDrawerState.filter===key?'active':''}" data-team-drawer-filter="${key}">${safe(label)} <b>${safe(formatNumber(counts[key] || 0))}</b></button>`).join('');
@@ -12940,7 +12958,7 @@ window.tcIsDayShiftCode = value =>
 
       list.innerHTML = visible
         .sort((a,b) => {
-          const order={ABSENCE:0,LATE:1,SUSPENSION:2,NORMAL:3,UPCOMING:4,LEAVE:5,OFF:6};
+          const order={ABSENCE:0,LATE:1,PENDING:2,SUSPENSION:3,NORMAL:4,UPCOMING:5,LEAVE:6,OFF:7};
           const sa=scheduleTeamAttendanceStatus(a), sb=scheduleTeamAttendanceStatus(b);
           return (order[sa]??9)-(order[sb]??9) || String(a.full_name||'').localeCompare(String(b.full_name||''),'th');
         })
@@ -14150,6 +14168,7 @@ window.tcIsDayShiftCode = value =>
       }
       const flags = attendancePolicyFlagsV61428(row);
       if (flags.upcoming) return { status:'UNPROCESSED', label:'รอทำงาน', tone:'neutral' };
+      if (scheduleAttendanceReadinessR103(row,flags,workDate)) return { status:'UNPROCESSED', label:'รอประเมินเวลา', tone:'neutral' };
       if (flags.absence) return { status:'ABSENCE', label:'ขาดงาน', tone:'danger' };
       if (flags.leave) return { status:'LEAVE', label:'ลา', tone:'leave' };
       if (flags.dayOff) return { status:'DAY_OFF', label:'วันหยุด', tone:'off' };
@@ -14217,7 +14236,9 @@ window.tcIsDayShiftCode = value =>
         };
       }
 
-      const flags = attendancePolicyFlagsV61428(merged);
+      const rawFlags = attendancePolicyFlagsV61428(merged);
+      const holdR103 = scheduleAttendanceReadinessR103(merged, rawFlags, workDate);
+      const flags = holdR103 ? {...rawFlags,absence:false,absenceByMissing:false,absenceByLate:false,absenceReason:null,late:false,early:false,primaryStatus:'PENDING_CALC'} : rawFlags;
       const scheduleDefinesAttendanceState = Boolean(
         scheduleRow
         && (flags.plannedWork || flags.leave || flags.dayOff || flags.upcoming)
@@ -14242,6 +14263,7 @@ window.tcIsDayShiftCode = value =>
       if (!row) return '';
       const bits = [];
       const flags = attendancePolicyFlagsV61428(row);
+      if(scheduleAttendanceReadinessR103(row,flags)) return '';
       if (flags.absence) {
         const reasonText = ({
           MISSING_BOTH:'ไม่ลงเวลาทั้งเข้าและออก',
@@ -15272,7 +15294,7 @@ window.tcIsDayShiftCode = value =>
         const d = parseLocalISO(date);
         const dow = d.getDay();
         const meta = dateMeta.get(date) || {};
-        return `<th class="schedule-team-head ${dow===0||dow===6?'weekend':''} ${meta.holiday?'public-holiday-head':''}"><small>${safe(thaiDaysLong[dow])}</small><strong>${safe(String(d.getDate()))}</strong><span>${safe(thaiMonths[d.getMonth()])}</span></th>`;
+        return `<th class="schedule-team-head ${dow===0||dow===6?'weekend':''} ${meta.holiday?'public-holiday-head':''} ${date===todayISO()?'r103-today':''}" data-r103-date="${safe(date)}"${date===todayISO()?' aria-current="date"':''}><small>${safe(thaiDaysLong[dow])}</small><strong>${safe(String(d.getDate()))}</strong><span>${safe(thaiMonths[d.getMonth()])}</span></th>`;
       }).join('');
 
       let html = `<table class="schedule-team-table"><thead><tr><th class="schedule-team-unit-head">ทีมช่างเทคนิค</th>${headDays}</tr></thead><tbody>`;
@@ -15622,7 +15644,7 @@ window.tcIsDayShiftCode = value =>
 
       const thaiDaysLong=['อาทิตย์','จันทร์','อังคาร','พุธ','พฤหัสฯ','ศุกร์','เสาร์'];
       const thaiMonths=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
-      const headDays=period.dates.map(date=>{const d=parseLocalISO(date);const dow=d.getDay();const meta=dateMeta.get(date)||{};return `<th class="schedule-team-head ${dow===0||dow===6?'weekend':''} ${meta.holiday?'public-holiday-head':''}"><small>${safe(thaiDaysLong[dow])}</small><strong>${safe(String(d.getDate()))}</strong><span>${safe(thaiMonths[d.getMonth()])}</span></th>`}).join('');
+      const headDays=period.dates.map(date=>{const d=parseLocalISO(date);const dow=d.getDay();const meta=dateMeta.get(date)||{};return `<th class="schedule-team-head ${dow===0||dow===6?'weekend':''} ${meta.holiday?'public-holiday-head':''} ${date===todayISO()?'r103-today':''}" data-r103-date="${safe(date)}"${date===todayISO()?' aria-current="date"':''}><small>${safe(thaiDaysLong[dow])}</small><strong>${safe(String(d.getDate()))}</strong><span>${safe(thaiMonths[d.getMonth()])}</span></th>`}).join('');
       let html=`<table class="schedule-team-table schedule-time-table-v6146"><thead><tr><th class="schedule-team-unit-head">ทีมช่างเทคนิค</th>${headDays}</tr></thead><tbody>`;
       if (!sorted.length) html += `<tr><td colspan="${period.dates.length+1}" class="table-empty">ไม่พบข้อมูลตามเงื่อนไขที่เลือก</td></tr>`;
       for (const team of sorted) {
@@ -15655,6 +15677,7 @@ window.tcIsDayShiftCode = value =>
           else if (future && day.eligible>0) body=`<span class="time-view-pending-v6146">รอทำงาน ${safe(formatNumber(day.eligible))}</span>`;
           else {
             const timeRowsV6148 = [
+              day.pending > 0 ? `<span class="team-day-count-v61115 time-team-row-v6148 tone-time-pending-r103"><i></i><small>รอประเมิน</small><strong>${safe(formatNumber(day.pending))}</strong></span>` : '',
               day.normal > 0 ? `<span class="team-day-count-v61115 time-team-row-v6148 tone-time-normal"><i></i><small>ปกติ</small><strong>${safe(formatNumber(day.normal))}</strong></span>` : '',
               day.absence > 0 ? `<span class="team-day-count-v61115 time-team-row-v6148 tone-time-absence"><i></i><small>ขาดงาน</small><strong>${safe(formatNumber(day.absence))}</strong></span>` : '',
               day.late > 0 ? `<span class="team-day-count-v61115 time-team-row-v6148 tone-time-late"><i></i><small>สาย</small><strong>${safe(formatNumber(day.late))}</strong></span>` : '',
@@ -15745,7 +15768,7 @@ window.tcIsDayShiftCode = value =>
         const title = meta.holiday
           ? `${meta.holidayName} • คลิกเพื่อเลือกทั้งวันที่`
           : "คลิกเพื่อเลือกทั้งวันที่";
-        return `<th class="day-col ${classes}" data-select-date="${date}" title="${safe(title)}"><span>${d.getDate()}</span><small>${thaiDays[dow]}${meta.holiday?" •":""}</small></th>`;
+        return `<th class="day-col ${classes} ${date===todayISO()?'r103-today':''}" data-select-date="${date}"${date===todayISO()?' aria-current="date"':''} title="${safe(title)}"><span>${d.getDate()}</span><small>${thaiDays[dow]}${meta.holiday?" •":""}</small></th>`;
       }).join("");
 
       let html = `<table class="schedule-table enterprise-schedule-table weekly-schedule-table monthly-person-schedule-table-v61146 month-fit-table-v6137 month-copy-table-v61413" data-month-days="${period.dates.length}"><thead><tr><th class="sticky-col-1 schedule-code-head"><label class="person-copy-head-v61413" title="เลือกพนักงานสำหรับคัดลอก/วางกะทั้งเดือน"><input type="checkbox" id="scheduleMonthCopySelectAllV61413" aria-label="เลือกพนักงานปลายทางทั้งหมด"><span>รหัส</span></label></th><th class="sticky-col-2 schedule-name-head">ชื่อ-นามสกุล</th><th class="sticky-col-3 schedule-position-head">ตำแหน่ง</th>${headDays}</tr></thead><tbody>`;
