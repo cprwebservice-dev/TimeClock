@@ -16,6 +16,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet"/>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin/>
   <link rel="stylesheet" href="./portal.css?v=6.15.29-portal-r3-20261130"/>
+  <link rel="stylesheet" href="./ux-r101.css?v=20261216-r101"/>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
@@ -61,7 +62,7 @@
           <input id="portalLoginEmp" name="portal_employee_id_login" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false" pattern="[0-9]+" maxlength="20" placeholder="เช่น 7825787" required/>
           <small class="portal-field-guideline">กรอกเฉพาะรหัสพนักงานตัวเลข • ไม่ใช่อีเมล</small>
         </label>
-        <label>PIN 6 หลัก<input id="portalLoginPin" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="current-password" required/></label>
+        <div class="r101-pin-field"><label for="portalLoginPin">PIN 6 หลัก</label><div class="r101-pin-row"><input id="portalLoginPin" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="current-password" required/><button class="r101-pin-reveal" id="r101RevealPin" type="button" aria-controls="portalLoginPin" aria-pressed="false">แสดง PIN</button></div></div>
         <button class="portal-primary" type="submit">เข้าสู่ระบบ</button>
         <small class="portal-help">ลืม PIN? ติดต่อ Manager หรือ HR Admin เพื่อ Reset PIN และออก Activation Code ใหม่</small>
       </form>
@@ -164,6 +165,7 @@
           </div>
         </div>
         <div class="portal-time-loadstate-v616ab" id="portalTimeLoadStateV616AB"><span class="dot"></span><strong>พร้อมแสดงข้อมูล</strong></div>
+        <details class="r101-time-legend"><summary>ความหมายของสถานะเวลาทำงาน</summary><dl><dt>รอทำงาน / รอข้อมูล</dt><dd>ยังไม่ถึงวันทำงาน หรือยังไม่มีผลคำนวณ</dd><dt>ยังยืนยันข้อมูลไม่ได้</dt><dd>ข้อมูลยังไม่พร้อมประเมิน ไม่ใช่ผลขาดงาน</dd><dt>ผลเบื้องต้น</dt><dd>ผลประเมินล่าสุดจาก TextTime อาจเปลี่ยนเมื่อมีข้อมูลเพิ่ม ยังไม่ใช่ผลรับรอง</dd><dt>ทำงานวันหยุด</dt><dd>พบเวลาเข้าและออกในวันหยุด</dd></dl></details>
         <div class="portal-time-list" id="portalTimeList"></div>
       </section>
 
@@ -274,6 +276,7 @@
     </div>
   </div>
 
-  <script src="./portal.js?v=6.16-r95-20261216"></script>
+  <script src="./portal.js?v=6.16-r101-20261216"></script>
+  <script src="./ux-r101.js?v=20261216-r101"></script>
 </body>
 </html>

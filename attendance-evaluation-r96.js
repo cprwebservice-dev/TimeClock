@@ -19,13 +19,14 @@
     section.id='dashboardEvaluationR96';section.hidden=true;
     section.style.cssText='margin:12px 0;padding:14px;display:none';
     const top=make('div');top.style.cssText='display:flex;align-items:center;gap:8px;flex-wrap:wrap';
-    top.append(make('strong','ผลประเมิน Attendance ล่าสุด (เบื้องต้น)'));
+    top.append(make('strong','ผลประเมินล่าสุดจาก TextTime (เบื้องต้น)'));
     const refresh=make('button','ตรวจอีกครั้ง','btn');refresh.type='button';refresh.id='dashboardEvaluationRefreshR96';refresh.addEventListener('click',start);
     const exportBtn=make('button','CSV','btn');exportBtn.type='button';exportBtn.id='dashboardEvaluationExportR96';exportBtn.disabled=true;exportBtn.addEventListener('click',download);
     top.append(refresh,exportBtn);section.append(top);
     const status=make('div','');status.id='dashboardEvaluationStatusR96';status.setAttribute('role','status');status.style.cssText='font-size:12px;line-height:1.5;margin:6px 0';
     const cards=make('div');cards.id='dashboardEvaluationCardsR96';cards.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px';
-    section.append(status,cards);main.insertAdjacentElement('afterend',section);return section;
+    const note=make('p','ส่วนนี้แสดงผลตรวจเบื้องต้นแยกจากยอดหลักด้านบน ไม่ใช่ยอดรับรองเวลา','r101-eval-note');
+    section.append(note,status,cards);main.insertAdjacentElement('afterend',section);return section;
   }
   function clear(){
     generation++;rows=[];context=null;

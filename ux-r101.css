@@ -1,0 +1,41 @@
+/* R101: presentation only. Retains original rows, data, permissions and export. */
+#page-attendance .r101-pin-toggle{display:none;white-space:nowrap;min-height:34px}
+#page-attendance[data-r101-wide="true"] .r101-pin-toggle{display:inline-flex;align-items:center}
+#page-attendance .r101-pin-toggle[aria-pressed="true"]{color:#17587b;border-color:#87b5d0;background:#e8f4fa}
+body:is(.dark,.theme-dark,.dark-mode) #page-attendance .r101-pin-toggle[aria-pressed="true"],
+html[data-theme="dark"] #page-attendance .r101-pin-toggle[aria-pressed="true"]{color:#b9e6ff;border-color:#4a7593;background:#23445c}
+#r101AttScroll:focus-visible,.r101-pin-reveal:focus-visible,.r101-time-legend summary:focus-visible,.r101-pin-toggle:focus-visible{outline:3px solid #398cc1;outline-offset:2px}
+html #page-attendance[data-att-ui-r2][data-att-ui-r2][data-att-ui-r2][data-r101-pinned="true"][data-r101-wide="true"] .attendance-grid-table th[data-att-col="display_status"]{
+  position:sticky!important;right:0!important;z-index:52!important;box-shadow:-3px 0 5px #16355026!important
+}
+html #page-attendance[data-att-ui-r2][data-att-ui-r2][data-att-ui-r2][data-r101-pinned="true"][data-r101-wide="true"] .attendance-grid-table td[data-att-col="display_status"]{
+  position:sticky!important;right:0!important;z-index:11!important;background:var(--att-r2-row,var(--att-r2-base,#fff))!important;box-shadow:-3px 0 5px #16355026!important
+}
+#dashboardEvaluationR96 .r101-eval-note{font-size:13px;line-height:1.5;margin:8px 0 6px;color:inherit;opacity:.88}
+#dashboardEvaluationR96 #dashboardEvaluationStatusR96{font-size:13px!important}
+#dashboardEvaluationR96 #dashboardEvaluationCardsR96 small{line-height:1.45}
+.r101-pin-field{display:grid;gap:6px}
+.r101-pin-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:stretch;gap:7px}
+.r101-pin-row>input{min-width:0;width:100%;box-sizing:border-box}
+.r101-pin-reveal{font:inherit;font-size:13px;font-weight:600;color:#235c80;border:1px solid #adc6d7;background:#eff6fb;border-radius:10px;padding:0 12px;min-height:44px;cursor:pointer}
+.r101-pin-reveal[aria-pressed="true"]{border-color:#337aa4;background:#d9edf9}
+#portalLoginForm .portal-help,#portalLoginForm .portal-field-guideline{font-size:12px;line-height:1.6;color:#49677d}
+#portalViewTime .r101-time-legend{border:1px solid #cadce8;border-radius:12px;padding:12px 14px;margin:10px 0;background:#f5f9fc;color:#24465d;font-size:13px;line-height:1.55}
+.r101-time-legend summary{cursor:pointer;font-weight:600;min-height:24px}
+.r101-time-legend dl{margin:10px 0 0}
+.r101-time-legend dt{font-weight:700;margin-top:9px}
+.r101-time-legend dd{margin:2px 0 0;color:#49677d}
+body:is(.dark,.theme-dark,.dark-mode) .r101-pin-reveal, html[data-theme="dark"] .r101-pin-reveal{color:#b9e6ff;border-color:#4a7593;background:#23445c}
+body:is(.dark,.theme-dark,.dark-mode) #portalViewTime .r101-time-legend,html[data-theme="dark"] #portalViewTime .r101-time-legend{background:#1b2d40;color:#dcecf8;border-color:#3b5269}
+body:is(.dark,.theme-dark,.dark-mode) :is(.r101-time-legend dd,#portalLoginForm .portal-help,#portalLoginForm .portal-field-guideline),html[data-theme="dark"] :is(.r101-time-legend dd,#portalLoginForm .portal-help,#portalLoginForm .portal-field-guideline){color:#b2c6d8}
+@media(max-width:600px){
+  #portalViewTime .portal-att-punch-grid strong{font-size:clamp(20px,6vw,27px);font-variant-numeric:tabular-nums}
+  #portalViewTime .portal-time-status,#portalViewTime .portal-att-status{white-space:normal;line-height:1.25;text-align:center;max-width:50%;overflow-wrap:anywhere}
+  #portalViewTime .portal-time-title{min-width:0}
+  #portalViewTime .portal-time-title small{line-height:1.45;overflow-wrap:anywhere}
+  #portalViewTime .portal-month-nav-v616ac,#portalViewTime .portal-time-current-v616ac,#portalViewTime .portal-soft-action-v616ab{min-height:44px}
+}
+@media print {
+  html #page-attendance[data-att-ui-r2][data-att-ui-r2][data-att-ui-r2][data-r101-pinned="true"][data-r101-wide="true"] .attendance-grid-table :is(th,td)[data-att-col="display_status"]{position:static!important;box-shadow:none!important}
+  #page-attendance .r101-pin-toggle{display:none!important}
+}

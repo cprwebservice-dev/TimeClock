@@ -752,7 +752,8 @@
     const actualIn=fmtTime(shift.actual_in_at);
     const actualOut=fmtTime(shift.actual_out_at);
     const status=attendanceStatusMetaV61503(offday?holidayPunchStatusR95(shift):(evaluation||shift.status));
-    const absenceReason=offday||evaluation?"":attendanceAbsenceReasonV61503(shift.absence_reason);
+    const awaiting=!offday&&!evaluation&&String(shift.status||"").toUpperCase()==="COVERAGE_UNKNOWN";
+    const absenceReason=offday||evaluation||awaiting?"":attendanceAbsenceReasonV61503(shift.absence_reason);
     const isSecond=index===2;
     const planText=
       plannedStart!=="-" || plannedEnd!=="-"
@@ -775,16 +776,16 @@
         <div>
           <span>เวลาเข้า</span>
           <strong>${esc(actualIn)}</strong>
-          <small>${shift.actual_in_at?"บันทึกแล้ว":"ไม่พบเวลาเข้า"}</small>
+          <small>${shift.actual_in_at?"บันทึกแล้ว":awaiting?"ยังยืนยันเวลาเข้าไม่ได้":"ไม่พบเวลาเข้า"}</small>
         </div>
         <div>
           <span>เวลาออก</span>
           <strong>${esc(actualOut)}</strong>
-          <small>${shift.actual_out_at?"บันทึกแล้ว":"ไม่พบเวลาออก"}</small>
+          <small>${shift.actual_out_at?"บันทึกแล้ว":awaiting?"ยังยืนยันเวลาออกไม่ได้":"ไม่พบเวลาออก"}</small>
         </div>
       </div>
 
-      ${offday?"":evaluation?`<div class="portal-att-loading-row">ผลประเมินเบื้องต้น อาจเปลี่ยนเมื่อได้รับข้อมูลเพิ่มเติม</div>`:`<div class="portal-att-metrics">
+      ${offday?"":awaiting?`<div class="portal-att-loading-row">ยังยืนยันข้อมูลไม่ได้ จึงยังไม่สรุปนาทีสาย ขาดงาน หรือกลับก่อน</div>`:evaluation?`<div class="portal-att-loading-row">ผลประเมินเบื้องต้น อาจเปลี่ยนเมื่อได้รับข้อมูลเพิ่มเติม</div>`:`<div class="portal-att-metrics">
         ${timeMetricV61503("สาย",shift.late_minutes,"late")}
         ${timeMetricV61503("ขาดงาน",shift.absence_minutes,"absence")}
         ${timeMetricV61503("กลับก่อน",shift.early_leave_minutes,"early")}
@@ -879,7 +880,7 @@
         return `<article class="portal-time-item portal-att-day">
           <div class="portal-time-head portal-att-day-head">
             <div class="portal-time-title"><i>${esc(v.icon)}</i><div><strong>${esc(fmtDate(r.work_date))}</strong><small>${esc(v.display||v.code)} • ${esc(v.time||meta.label)} • รหัสกะ ${esc(v.code||"-")}</small></div></div>
-            <span class="portal-time-status neutral">รอข้อมูล</span>
+            <span class="portal-time-status neutral">${key>today()?"รอทำงาน":"รอข้อมูล"}</span>
           </div>
           <div class="portal-att-loading-row">${key>today()?"ยังไม่ถึงวันทำงาน":"ยังไม่พบผลคำนวณเวลาทำงาน"}</div>
         </article>`;
@@ -1991,7 +1992,7 @@
     if(!(await restore())){showAuth();setAuthTab(teamToken?"activate":"login");}
     if("serviceWorker" in navigator){
       try{
-        const reg=await navigator.serviceWorker.register("./portal-sw.js?v=6.16-r95-20261216",{updateViaCache:"none"});
+        const reg=await navigator.serviceWorker.register("./portal-sw.js?v=6.16-r101-20261216",{updateViaCache:"none"});
         await reg.update();
       }catch(_){}
     }

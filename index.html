@@ -13,6 +13,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet"/>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin/>
 <link href="./app.css?v=6.16-team-min1-multiunit-20261202" rel="stylesheet"/>
+<link href="./ux-r101.css?v=20261216-r101" rel="stylesheet"/>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style id="team-membership-r7-ui">
 #teamMembershipOrgPickerR1{flex:0 0 auto;margin:0 10px 6px;padding:6px 9px;border:1px solid currentColor;border-color:var(--border,#94a3b866);border-radius:8px;font-size:12px;min-width:0}
@@ -678,7 +679,7 @@
     <h2>รายละเอียดเวลาทำงาน</h2>
     <p>แสดงข้อมูลครบทุกวันตามช่วงวันที่ รวมวันหยุด วันลา วันที่ไม่มีการลงเวลา และวันที่ยังไม่ถึงกำหนดทำงาน</p>
     <div class="attendance-hero-chips-v61462">
-      <span>✓ ครบทุกวันตามปฏิทิน</span>
+      <span>รวมวันหยุดและวันลา</span>
       <span id="attendanceCoverageV61462">กำลังเตรียมข้อมูล...</span>
     </div>
   </div>
@@ -757,7 +758,7 @@
 </div>
 </div>
 <div class="panel section-gap attendance-table-panel-v61462">
-<div class="panel-header attendance-results-header-v616gl07"><div><h3>ตารางรายละเอียดเวลารายวัน</h3><p id="attendanceCount">0 รายการ</p></div><div class="attendance-results-actions-v616gl07"><span class="attendance-results-hint-v616gl07">เลื่อนแนวนอนเพื่อดูข้อมูลกะและเวลาจริง</span></div></div>
+<div class="panel-header attendance-results-header-v616gl07"><div><h3>ตารางรายละเอียดเวลารายวัน</h3><p id="attendanceCount">0 รายการ</p></div><div class="attendance-results-actions-v616gl07"><span class="attendance-results-hint-v616gl07">เลื่อนแนวนอนเพื่อดูเวลาของทุกกะ</span><button type="button" class="btn btn-light btn-sm r101-pin-toggle" id="r101PinStatus" aria-pressed="true" aria-controls="r101AttScroll">ตรึงสถานะ: เปิด</button></div></div>
 <div class="attendance-column-controls">
 <strong>แสดงคอลัมน์เพิ่มเติม</strong>
 <label><input data-att-column-toggle="zone" type="checkbox"/> พื้นที่</label>
@@ -772,7 +773,7 @@
 <label><input data-att-column-toggle="comp_off_balance" type="checkbox"/> วันหยุดชดเชยคงเหลือ</label>
 <small>ค่าเริ่มต้นซ่อน และการเลือกมีผลต่อ Export Excel</small>
 </div>
-<div class="panel-body"><div class="table-wrap attendance-table-wrap-v616gl07" style="max-height:68vh"><table class="attendance-grid-table attendance-grid-table-v616gl07"><thead><tr>
+<div class="panel-body"><div class="table-wrap attendance-table-wrap-v616gl07" id="r101AttScroll" tabindex="0" role="region" aria-label="ตารางรายละเอียดเวลาทำงาน เลื่อนซ้ายขวาเพื่อดูทุกคอลัมน์" style="max-height:68vh"><table class="attendance-grid-table attendance-grid-table-v616gl07"><thead><tr>
 <th data-att-col="work_date">วันที่</th>
 <th data-att-col="emp_code">รหัส</th>
 <th data-att-col="full_name">พนักงาน</th>
@@ -3708,6 +3709,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" referrerpolicy="no-referrer"></script>
 <script src="./app.js?v=6.16-r93-20261216"></script>
 <script src="./attendance-recovery-r88.js?v=20261216-r98"></script>
-<script src="./attendance-evaluation-r96.js?v=20261216-r96"></script>
+<script src="./attendance-evaluation-r96.js?v=20261216-r101"></script>
+<script src="./ux-r101.js?v=20261216-r101"></script>
 </body>
 </html>
