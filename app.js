@@ -2336,8 +2336,14 @@ window.tcIsDayShiftCode = value =>
       if(r._tc_queue_pending || !r._tc_has_calc) return "PENDING_CALC";
       return null;
     }
+    // R92: persisted nonworking day context wins over inherited working shift times.
+    function attendanceConfirmedOffdayR92(r) {
+      const type=String(r?.day_type||'').trim().toUpperCase();
+      return r?.expected_day!=null && String(r.expected_day).trim()!=='' &&
+        Number(r.expected_day)===0 && ['WEEKLY_OFF','COMP_OFF','HOLIDAY','PUBLIC_HOLIDAY','DAY_OFF'].includes(type);
+    }
     function attendanceAbsenceMinutes(r) {
-      if(attendanceMonthReadinessR1(r)) return 0;
+      if(attendanceConfirmedOffdayR92(r) || attendanceMonthReadinessR1(r)) return 0;
       const dayType = String(r?.day_type || '')
         .trim()
         .toUpperCase();
@@ -2494,7 +2500,7 @@ window.tcIsDayShiftCode = value =>
     // minutes is ABSENCE and its minutes are shown in "ขาดงาน(นาที)" instead,
     // preventing the same minutes from appearing in both columns.
     function attendanceLateMinutesForDisplayV61456(r) {
-      if(attendanceMonthReadinessR1(r)) return 0;
+      if(attendanceConfirmedOffdayR92(r) || attendanceMonthReadinessR1(r)) return 0;
       const minutes = Math.max(0, Number(r?.late_minutes || 0) || 0);
       return minutes >= 1 && minutes < ATTENDANCE_LATE_ABSENCE_THRESHOLD_V61428
         ? minutes
@@ -2550,7 +2556,7 @@ window.tcIsDayShiftCode = value =>
           || ['WEEKLY_OFF','COMP_OFF','HOLIDAY','PUBLIC_HOLIDAY','DAY_OFF'].includes(dayType)
         )
       );
-      const dayOff = !leave && naturalDayOff;
+      const dayOff = !leave && (attendanceConfirmedOffdayR92(row) || naturalDayOff);
 
       const punchState = attendancePunchStateV61120(row);
       const workDate = String(row?.work_date || '').slice(0,10);
@@ -2615,7 +2621,9 @@ window.tcIsDayShiftCode = value =>
 
       let primaryStatus = 'NORMAL';
       if (leave) primaryStatus = 'LEAVE';
-      else if (dayOff) primaryStatus = 'DAY_OFF';
+      else if (dayOff) {
+        primaryStatus = punchState.complete ? (['HOLIDAY','PUBLIC_HOLIDAY'].includes(dayType) ? 'WORKED_ON_HOLIDAY' : dayType==='COMP_OFF' ? 'WORKED_ON_COMP_OFF' : dayType==='WEEKLY_OFF' ? 'WORKED_ON_WEEKLY_OFF' : 'WORKED_ON_OFFDAY') : 'DAY_OFF';
+      }
       else if (upcoming) primaryStatus = 'UPCOMING';
       else if (absence) primaryStatus = 'ABSENCE';
       else if (late && early) primaryStatus = 'LATE_AND_EARLY_LEAVE';
@@ -2719,6 +2727,14 @@ window.tcIsDayShiftCode = value =>
         NORMAL:"ปกติ"
       })[status] || attendanceLabel(status);
       const readiness=typeof r==="string"?null:attendanceMonthReadinessR1(r);
+      if(typeof r!=="string" && !readiness && status==="DAY_OFF") {
+        const p=attendancePunchStateV61120(r);
+        if(p.anyPunch && !p.complete) {
+          if(!p.shift1In || (p.shift2Required&&!p.shift2In)) return "วันหยุด · ไม่พบเวลาเข้า";
+          if(!p.shift1Out || (p.shift2Required&&!p.shift2Out)) return "วันหยุด · ไม่พบเวลาออก";
+          return "วันหยุด · เวลาไม่ครบ";
+        }
+      }
       const suffix=({PENDING_CALC:"รอประมวลผล",CALC_BLOCKED:"ติดปัญหาการประมวลผล",COVERAGE_UNKNOWN:"ยังยืนยันข้อมูลไม่ได้"})[readiness];
       return suffix && ["LEAVE","DAY_OFF"].includes(status) ? `${label} · ${suffix}` : label;
     }
@@ -8241,6 +8257,7 @@ window.tcIsDayShiftCode = value =>
             if(wantedStatus.startsWith("PRELIMINARY_")) return previewR91H===wantedStatus;
             if(wantedStatus==="COVERAGE_UNKNOWN") return row._tc_readiness===wantedStatus&&!previewR91H;
             if (["PENDING_CALC","CALC_BLOCKED","IN_PROGRESS","UPCOMING"].includes(wantedStatus)) return row._tc_readiness===wantedStatus;
+            if (wantedStatus === 'DAY_OFF') return flags.dayOff;
             if (wantedStatus === 'ABSENCE') return flags.absence;
             if (wantedStatus === 'LATE') return flags.late;
             if (wantedStatus === 'EARLY_LEAVE') return flags.early;
