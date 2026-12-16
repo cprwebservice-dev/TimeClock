@@ -10888,9 +10888,68 @@ window.tcIsDayShiftCode = value =>
       loading: false
     };
 
+
+    // R104A — bounded overlay from the same permission-checked calendar as Attendance.
+    // Never replace punches, work plans, certification fields, or stored attendance.
+    async function fetchScheduleReadinessR104(startDate,endDate,empCodes) {
+      const codes=[...new Set((empCodes||[]).map(c=>String(c||'').trim()).filter(Boolean))];
+      const result={attempted:false,rows:new Map()};
+      const start=String(startDate||'')<'2026-12-01'?'2026-12-01':String(startDate||'');
+      const end=String(endDate||'')>todayISO()?todayISO():String(endDate||'');
+      const days=(Date.parse(end)-Date.parse(start))/86400000+1;
+      if(!codes.length||codes.length>20||!Number.isFinite(days)||days<1||days>31)return result;
+      result.attempted=true;
+      for(const range of attendanceChunkRanges(start,end,7)){
+        try{
+          const response=await state.client.rpc('ta_get_attendance_month_calendar_r91h',{
+            p_start_date:range.start,p_end_date:range.end,p_zone:null,p_department:null,p_org_id:null,p_emp_codes:codes
+          });
+          if(response.error||!Array.isArray(response.data))continue;
+          for(const item of response.data){
+            const code=String(item?.emp_code||'').trim(),date=String(item?.work_date||'').slice(0,10);
+            if(!codes.includes(code)||date<range.start||date>range.end||item._tc_month_meta!==true)continue;
+            const meta={};
+            for(const k of ['_tc_month_meta','_tc_calendar_gap','_tc_has_calc','_tc_queue_pending','_tc_queue_blocked','_tc_aw_updated','_tc_today_bkk','_tc_now_bkk','_tc_gap_evidence_r93','_tc_email_eval_r91h','_tc_email_eval_provisional_r91h']){
+              if(Object.prototype.hasOwnProperty.call(item,k))meta[k]=item[k];
+            }
+            result.rows.set(code+'|'+date,meta);
+          }
+        }catch(error){console.warn('Schedule R104A calendar coverage unavailable',range.start,range.end);}
+      }
+      return result;
+    }
+    function attachScheduleReadinessR104(row,result,hasPersisted=false){
+      const date=String(row?.work_date||'').slice(0,10),code=String(row?.emp_code||'').trim();
+      if(!row||!result?.attempted||date<'2026-12-01'||date>todayISO())return row;
+      const meta=result.rows.get(code+'|'+date);
+      return {...row,_tc_schedule_overlay_r104:{meta:meta||null,hasPersisted:Boolean(hasPersisted)}};
+    }
+    function scheduleReadinessSnapshotR104(row,flags){
+      const overlay=row?._tc_schedule_overlay_r104;
+      if(!overlay||flags.leave||flags.dayOff||flags.upcoming||scheduleIsSuspendedV616ba(row)||
+        row.certificate_id||row.time_correction_request_id||row.confirmed_at||row.locked_at||
+        row.certified_start_at||row.certified_end_at||String(row.certification_status||'').toUpperCase()==='CERTIFIED')return null;
+      if(!overlay.meta)return {unavailable:true};
+      return {...row,...overlay.meta,_tc_month_view:true,_attendance_has_persisted_row_v61462:overlay.hasPersisted};
+    }
+    function scheduleReadinessLabelR104(row,flags=attendancePolicyFlagsV61428(row)){
+      const snapshot=scheduleReadinessSnapshotR104(row,flags);
+      if(!snapshot)return null;
+      if(snapshot.unavailable)return flags.plannedWork&&!flags.punchState.complete?'ยังยืนยันข้อมูลไม่ได้':null;
+      if(!attendanceMonthReadinessR1(snapshot))return null;
+      const label=attendanceDisplayLabel(snapshot);
+      return attendanceEmailPreviewCodeR91H(snapshot)?label+' (เบื้องต้น)':label;
+    }
+
     // R103 — display-only readiness for the legacy schedule readers; never changes stored attendance or certification.
     function scheduleAttendanceReadinessR103(row, flags=attendancePolicyFlagsV61428(row), workDate=row?.work_date) {
       if(!row || flags.leave || flags.dayOff || flags.upcoming || scheduleIsSuspendedV616ba(row)) return null;
+      const canonicalR104=scheduleReadinessSnapshotR104(row,flags);
+      if(canonicalR104?.unavailable && flags.plannedWork && !flags.punchState.complete)return 'COVERAGE_UNKNOWN';
+      if(canonicalR104 && !canonicalR104.unavailable){
+        const readinessR104=attendanceMonthReadinessR1(canonicalR104);
+        if(readinessR104 && readinessR104!=='UPCOMING')return readinessR104;
+      }
       const readiness=attendanceMonthReadinessR1(row);
       if(readiness && readiness!=='UPCOMING') return readiness;
       const date=String(workDate||'').slice(0,10);
@@ -12892,17 +12951,18 @@ window.tcIsDayShiftCode = value =>
         console.warn('Team drawer time certification:', certificationResponse.error);
       }
 
+      const readinessR104 = await fetchScheduleReadinessR104(date,date,empCodes);
       const byEmp = new Map(data.map(row => [String(row.emp_code || '').trim(), row]));
       const byEmpPunch = new Map(punchMetaRows.map(row => [String(row.emp_code || '').trim(), row]));
       const byEmpCertification = new Map(certificationRows.map(row => [String(row.emp_code || '').trim(), row]));
       return (baseRows || []).map(scheduleRow => {
         const key = String(scheduleRow.emp_code || '').trim();
-        return scheduleMergeTeamAttendanceRowV61411(
+        return attachScheduleReadinessR104(scheduleMergeTeamAttendanceRowV61411(
           scheduleRow,
           byEmp.get(key) || {},
           byEmpPunch.get(key) || {},
           byEmpCertification.get(key) || {}
-        );
+        ),readinessR104,byEmp.has(key));
       });
     }
 
@@ -12966,7 +13026,8 @@ window.tcIsDayShiftCode = value =>
           const suspensionV616ba=scheduleSuspensionMetaV616ba(row);
           const shift = scheduleResolveShiftMeta(row);
           const status = scheduleTeamAttendanceStatus(row);
-          const statusMeta = scheduleTeamStatusMeta(status);
+          const statusMeta = {...scheduleTeamStatusMeta(status)};
+          if(status==='PENDING')statusMeta.label=scheduleReadinessLabelR104(row)||statusMeta.label;
           const actualIn = scheduleTeamActualTime(row,'IN');
           const actualOut = scheduleTeamActualTime(row,'OUT');
           const initials = String(row.full_name || row.emp_code || '?').trim().slice(0,2);
@@ -13926,6 +13987,7 @@ window.tcIsDayShiftCode = value =>
 
         const attendancePromise =
           fetchEmployeeMonthAttendanceDetailV61138(empCode, bounds);
+        const readinessPromiseR104 = fetchScheduleReadinessR104(bounds.start,bounds.end,[empCode]);
 
         // V6.14.73: Do not scan RAW punch metadata for every Monthly Personal
         // load. Normal STD/S043/S134/S135 days already have canonical IN/OUT in
@@ -14118,6 +14180,15 @@ window.tcIsDayShiftCode = value =>
           });
         }
 
+        const readinessR104 = await readinessPromiseR104;
+        const persistedDatesR104=new Set((attendanceData||[]).map(r=>String(r?.work_date||'').slice(0,10)));
+        for(const scheduleRow of scheduleRows){
+          const date=String(scheduleRow?.work_date||'').slice(0,10);
+          if(!date)continue;
+          const row=byDate.get(date)||{emp_code:empCode,work_date:date};
+          const attached=attachScheduleReadinessR104(row,readinessR104,persistedDatesR104.has(date));
+          if(attached!==row)byDate.set(date,attached);
+        }
         const mergedAttendanceRowsV61452 = [...byDate.values()]
           .sort((a,b) => String(a.work_date).localeCompare(String(b.work_date)));
         sanitizeCrossMidnightPunchOwnershipV61452(mergedAttendanceRowsV61452);
@@ -14168,7 +14239,7 @@ window.tcIsDayShiftCode = value =>
       }
       const flags = attendancePolicyFlagsV61428(row);
       if (flags.upcoming) return { status:'UNPROCESSED', label:'รอทำงาน', tone:'neutral' };
-      if (scheduleAttendanceReadinessR103(row,flags,workDate)) return { status:'UNPROCESSED', label:'รอประเมินเวลา', tone:'neutral' };
+      if (scheduleAttendanceReadinessR103(row,flags,workDate)) return { status:'UNPROCESSED', label:scheduleReadinessLabelR104(row,flags)||'รอประเมินเวลา', tone:'neutral' };
       if (flags.absence) return { status:'ABSENCE', label:'ขาดงาน', tone:'danger' };
       if (flags.leave) return { status:'LEAVE', label:'ลา', tone:'leave' };
       if (flags.dayOff) return { status:'DAY_OFF', label:'วันหยุด', tone:'off' };
@@ -15485,6 +15556,7 @@ window.tcIsDayShiftCode = value =>
       const attendanceRows = [];
       const punchRows = [];
       const certificationRows = [];
+      const readinessPromiseR104=fetchScheduleReadinessR104(period.startDate,period.endDate,empCodes);
       try {
         // V6.14.13: load the same enrichment layers used by TEAM DAILY DETAIL.
         // Keep requests batched to preserve the TIME VIEW performance profile.
@@ -15528,25 +15600,29 @@ window.tcIsDayShiftCode = value =>
           if (emp && date) byCertification.set(`${emp}|${date}`,row);
         });
 
+        const readinessR104=await readinessPromiseR104;
+        if(scheduleTimeAttendanceStateV6146.key!==key)return;
         scheduleTimeAttendanceStateV6146.rows = (rows || []).map(scheduleRow => {
           const emp=String(scheduleRow?.emp_code||'').trim();
           const date=String(scheduleRow?.work_date||'').slice(0,10);
           const rowKey=`${emp}|${date}`;
-          return scheduleMergeTeamAttendanceRowV61411(
+          return attachScheduleReadinessR104(scheduleMergeTeamAttendanceRowV61411(
             scheduleRow,
             byAttendance.get(rowKey)||{},
             byPunch.get(rowKey)||{},
             byCertification.get(rowKey)||{}
-          );
+          ),readinessR104,byAttendance.has(rowKey));
         });
         sanitizeCrossMidnightPunchOwnershipV61452(scheduleTimeAttendanceStateV6146.rows);
         scheduleTimeAttendanceStateV6146.loadedAt = Date.now();
       } catch (error) {
-        scheduleTimeAttendanceStateV6146.error = error;
+        if(scheduleTimeAttendanceStateV6146.key===key)scheduleTimeAttendanceStateV6146.error = error;
         console.warn('Schedule Time View V6.14.13:', error);
       } finally {
-        scheduleTimeAttendanceStateV6146.loading = false;
-        if (scheduleCurrentView() === 'TIME' && scheduleTimeAttendanceStateV6146.key === key) renderSchedule();
+        if(scheduleTimeAttendanceStateV6146.key===key){
+          scheduleTimeAttendanceStateV6146.loading = false;
+          if (scheduleCurrentView() === 'TIME') renderSchedule();
+        }
       }
     }
 
