@@ -17,7 +17,7 @@
   let timeMonthR3=new Date(), timeRowsR3=[], timeStateR3="idle", authBusyR3=false, refreshBusyR3=false;
   let requestErrorR3="", notificationErrorR3="";
   const readInFlightR3=new Map();
-  const readRpcR3=new Set(["ta_portal_me_v61482","ta_portal_team_public_v61482","ta_portal_get_my_calendar_v61482","ta_portal_get_my_partial_leave_overlays_v61511","ta_portal_get_my_suspensions_v616az","ta_portal_get_my_attendance_range_v61503","ta_portal_get_my_requests_v61482","ta_portal_get_notifications_v61482","ta_portal_get_same_shift_team_v61509","ta_portal_get_my_raw_punches_v61501","ta_portal_get_time_certification_state_v61509","ta_portal_get_my_dayoff_balance_v61494"]);
+  const readRpcR3=new Set(["ta_portal_me_v61482","ta_portal_team_public_v61482","ta_portal_get_my_calendar_v61482","ta_portal_get_my_partial_leave_overlays_v61511","ta_portal_get_my_suspensions_v616az","ta_portal_get_my_attendance_range_r95","ta_portal_get_my_requests_v61482","ta_portal_get_notifications_v61482","ta_portal_get_same_shift_team_v61509","ta_portal_get_my_raw_punches_v61501","ta_portal_get_time_certification_state_v61509","ta_portal_get_my_dayoff_balance_v61494"]);
   let lastScheduleSyncV61507=0;
   let scheduleSyncingV61507=false;
 
@@ -696,6 +696,13 @@
 
   function attendanceStatusMetaV61503(status){
     const s=String(status||"").toUpperCase();
+    if(s==="PRELIMINARY_MISSING_BOTH")return{label:"ขาดงาน (เบื้องต้น)",tone:"absence",icon:"!"};
+    if(s==="PRELIMINARY_MISSING_IN")return{label:"ไม่พบเวลาเข้า (เบื้องต้น)",tone:"late",icon:"!"};
+    if(s==="PRELIMINARY_MISSING_OUT")return{label:"ไม่พบเวลาออก (เบื้องต้น)",tone:"late",icon:"!"};
+    if(s==="MISSING_IN")return{label:"ไม่พบเวลาเข้า",tone:"late",icon:"!"};
+    if(s==="MISSING_OUT")return{label:"ไม่พบเวลาออก",tone:"late",icon:"!"};
+    if(s==="COVERAGE_UNKNOWN")return{label:"ยังยืนยันข้อมูลไม่ได้",tone:"late",icon:"◷"};
+    if(s==="OFF_WORKED")return{label:"ทำงานวันหยุด",tone:"normal",icon:"✓"};
     if(s==="ABSENCE"||s==="ABSENT")return{label:"ขาดงาน",tone:"absence",icon:"!"};
     if(s==="LATE_AND_EARLY_LEAVE")return{label:"สาย + กลับก่อน",tone:"mixed",icon:"!"};
     if(s==="LATE")return{label:"สาย",tone:"late",icon:"◷"};
@@ -706,9 +713,9 @@
 
   function attendanceAbsenceReasonV61503(reason){
     return({
-      MISSING_IN:"ไม่มีเวลาเข้า",
-      MISSING_OUT:"ไม่มีเวลาออก",
-      MISSING_BOTH:"ไม่มีเวลาเข้าและออก",
+      MISSING_IN:"ไม่พบเวลาเข้า",
+      MISSING_OUT:"ไม่พบเวลาออก",
+      MISSING_BOTH:"ไม่พบเวลาเข้าและออก",
       LATE_30_PLUS:"เข้าสายตั้งแต่ 30 นาที",
       ABSENCE:"ขาดงาน"
     })[String(reason||"").toUpperCase()]||"";
@@ -724,14 +731,28 @@
     </div>`;
   }
 
-  function timeShiftPanelV61503(shift,index,calendarRow={}){
+  function preliminaryEvaluationR95(detail){
+    if(detail?._tc_email_eval_provisional_r91h!==true)return "";
+    const e=detail._tc_email_eval_r91h;
+    return ["PRELIMINARY_MISSING_BOTH","PRELIMINARY_MISSING_IN","PRELIMINARY_MISSING_OUT"].includes(e)?e:"";
+  }
+
+  function holidayPunchStatusR95(shift){
+    if(!shift)return "";
+    if(shift.actual_in_at&&shift.actual_out_at)return "OFF_WORKED";
+    if(shift.actual_in_at)return "MISSING_OUT";
+    if(shift.actual_out_at)return "MISSING_IN";
+    return "";
+  }
+
+  function timeShiftPanelV61503(shift,index,calendarRow={},evaluation="",offday=false){
     if(!shift)return"";
     const plannedStart=fmtTime(shift.planned_start_at);
     const plannedEnd=fmtTime(shift.planned_end_at);
     const actualIn=fmtTime(shift.actual_in_at);
     const actualOut=fmtTime(shift.actual_out_at);
-    const status=attendanceStatusMetaV61503(shift.status);
-    const absenceReason=attendanceAbsenceReasonV61503(shift.absence_reason);
+    const status=attendanceStatusMetaV61503(offday?holidayPunchStatusR95(shift):(evaluation||shift.status));
+    const absenceReason=offday||evaluation?"":attendanceAbsenceReasonV61503(shift.absence_reason);
     const isSecond=index===2;
     const planText=
       plannedStart!=="-" || plannedEnd!=="-"
@@ -754,20 +775,20 @@
         <div>
           <span>เวลาเข้า</span>
           <strong>${esc(actualIn)}</strong>
-          <small>${shift.actual_in_at?"บันทึกแล้ว":"ไม่มีเวลาเข้า"}</small>
+          <small>${shift.actual_in_at?"บันทึกแล้ว":"ไม่พบเวลาเข้า"}</small>
         </div>
         <div>
           <span>เวลาออก</span>
           <strong>${esc(actualOut)}</strong>
-          <small>${shift.actual_out_at?"บันทึกแล้ว":"ไม่มีเวลาออก"}</small>
+          <small>${shift.actual_out_at?"บันทึกแล้ว":"ไม่พบเวลาออก"}</small>
         </div>
       </div>
 
-      <div class="portal-att-metrics">
+      ${offday?"":evaluation?`<div class="portal-att-loading-row">ผลประเมินเบื้องต้น อาจเปลี่ยนเมื่อได้รับข้อมูลเพิ่มเติม</div>`:`<div class="portal-att-metrics">
         ${timeMetricV61503("สาย",shift.late_minutes,"late")}
         ${timeMetricV61503("ขาดงาน",shift.absence_minutes,"absence")}
         ${timeMetricV61503("กลับก่อน",shift.early_leave_minutes,"early")}
-      </div>
+      </div>`}
 
       ${absenceReason?`<div class="portal-att-reason absence"><i>!</i><span>${esc(absenceReason)}</span></div>`:""}
       ${isSecond?`<div class="portal-att-second-note"><i>☾</i><span>กะที่ 2 ใช้เวลา Punch จริงของช่วงงานที่ 2</span></div>`:""}
@@ -777,18 +798,30 @@
   function overallAttendanceMetaV61503(detail,calendarRow){
     const nonwork=dayMeta(calendarRow||{});
     if(["off","holiday","leave","suspension"].includes(nonwork.tone)){
+      if(["off","holiday"].includes(nonwork.tone)){
+        const h=[holidayPunchStatusR95(detail?.shift_1),holidayPunchStatusR95(detail?.shift_2)].filter(Boolean);
+        if(h.includes("MISSING_IN"))return{label:"วันหยุด · ไม่พบเวลาเข้า",tone:"late"};
+        if(h.includes("MISSING_OUT"))return{label:"วันหยุด · ไม่พบเวลาออก",tone:"late"};
+        if(h.includes("OFF_WORKED"))return{label:"ทำงานวันหยุด",tone:"normal"};
+      }
       return{label:nonwork.label,tone:nonwork.tone};
     }
+    const provisional=preliminaryEvaluationR95(detail);
+    if(provisional)return attendanceStatusMetaV61503(provisional);
     const statuses=[
       detail?.shift_1?.status,
       detail?.shift_2?.status
     ].filter(Boolean).map(x=>String(x).toUpperCase());
 
     if(statuses.includes("ABSENCE"))return{label:"ขาดงาน",tone:"absence"};
+    if(statuses.includes("MISSING_IN"))return attendanceStatusMetaV61503("MISSING_IN");
+    if(statuses.includes("MISSING_OUT"))return attendanceStatusMetaV61503("MISSING_OUT");
+    if(statuses.includes("COVERAGE_UNKNOWN")||detail?.processing_status==="COVERAGE_UNKNOWN")return attendanceStatusMetaV61503("COVERAGE_UNKNOWN");
     if(statuses.includes("LATE_AND_EARLY_LEAVE"))return{label:"สาย + กลับก่อน",tone:"mixed"};
     if(statuses.includes("LATE"))return{label:"สาย",tone:"late"};
     if(statuses.includes("EARLY_LEAVE"))return{label:"กลับก่อน",tone:"early"};
-    return{label:"ปกติ",tone:"normal"};
+    if(statuses.includes("NORMAL")||statuses.includes("OVERTIME"))return{label:"ปกติ",tone:"normal"};
+    return attendanceStatusMetaV61503("COVERAGE_UNKNOWN");
   }
 
   function renderTime(){
@@ -807,6 +840,8 @@
       const nonwork=["off","holiday","leave","suspension"].includes(meta.tone);
 
       if(nonwork){
+        const offday=["off","holiday"].includes(meta.tone);
+        const hasPunch=offday&&(holidayPunchStatusR95(detail?.shift_1)||holidayPunchStatusR95(detail?.shift_2));
         return `<article class="portal-time-item portal-att-day nonwork ${meta.tone}">
           <div class="portal-time-head portal-att-day-head">
             <div class="portal-time-title">
@@ -816,12 +851,15 @@
                 <small>${esc(v.display||meta.label)} • รหัสกะ ${esc(v.code||"-")}</small>
               </div>
             </div>
-            <span class="portal-time-status ${meta.tone}">${esc(meta.label)}</span>
+            <span class="portal-time-status ${overall.tone}">${esc(overall.label)}</span>
           </div>
-          <div class="portal-att-nonwork">
+          ${hasPunch?`<div class="portal-att-shift-list">
+          ${holidayPunchStatusR95(detail?.shift_1)?timeShiftPanelV61503(detail.shift_1,1,r,"",true):""}
+          ${holidayPunchStatusR95(detail?.shift_2)?timeShiftPanelV61503(detail.shift_2,2,r,"",true):""}
+          </div>`:`<div class="portal-att-nonwork">
             <i>${esc(v.icon)}</i>
             <div><strong>${esc(meta.label)}</strong><span>ไม่มีการคำนวณ สาย / ขาดงาน / กลับก่อน</span></div>
-          </div>
+          </div>`}
         </article>`;
       }
 
@@ -861,7 +899,7 @@
 
         ${partialLeaveTextV61511(r)?`<div class="portal-time-partial-v61511 ${partialLeaveV61511(r)?.is_stale?"stale":""}"><i>▤</i><span>${esc(partialLeaveTextV61511(r))}</span></div>`:""}
         <div class="portal-att-shift-list">
-          ${timeShiftPanelV61503(detail.shift_1,1,r)}
+          ${timeShiftPanelV61503(detail.shift_1,1,r,preliminaryEvaluationR95(detail))}
           ${detail.has_shift_2&&detail.shift_2?timeShiftPanelV61503(detail.shift_2,2,r):""}
         </div>
       </article>`;
@@ -876,7 +914,7 @@
     $("portalTimeMonthV616AC").value=b.start.slice(0,7);renderTime();
     try{
       const end=b.end<today()?b.end:today();
-      const [bundle, data]=await Promise.all([fetchScheduleBundleR3([{start:b.start,end:b.end}]),b.start<=end?rpc("ta_portal_get_my_attendance_range_v61503",{p_session_token:token,p_start_date:b.start,p_end_date:end}):Promise.resolve([])]);
+      const [bundle, data]=await Promise.all([fetchScheduleBundleR3([{start:b.start,end:b.end}]),b.start<=end?rpc("ta_portal_get_my_attendance_range_r95",{p_session_token:token,p_start_date:b.start,p_end_date:end}):Promise.resolve([])]);
       if(seq!==timeSeqR3||token!==session())return;
       const byDate=new Map(bundle.rows.map(r=>[String(r.work_date).slice(0,10),r]));
       for(let d=b.start;d<=b.end;d=addDays(d,1))timeRowsR3.push(byDate.get(d)||{work_date:d,r3_missing:true});
@@ -1953,7 +1991,7 @@
     if(!(await restore())){showAuth();setAuthTab(teamToken?"activate":"login");}
     if("serviceWorker" in navigator){
       try{
-        const reg=await navigator.serviceWorker.register("./portal-sw.js?v=6.15.29-portal-r3-20261130",{updateViaCache:"none"});
+        const reg=await navigator.serviceWorker.register("./portal-sw.js?v=6.16-r95-20261216",{updateViaCache:"none"});
         await reg.update();
       }catch(_){}
     }
