@@ -1,0 +1,24 @@
+/* R102: presentation-only refinements; no change to employee scope, calculation, or write operations. */
+#r102DashboardDateNote[hidden],#r102DashThroughYesterday[hidden]{display:none!important}
+#r102DashboardDateNote{margin:9px 0 12px;padding:10px 14px;border:1px solid #eadba9;border-left:4px solid #b68a28;border-radius:10px;background:#fffbeb;color:#754d12;font-size:13px;font-weight:500;line-height:1.55}
+#r102DashThroughYesterday{border-color:#a9c1d4;color:#205878}
+#r102DashThroughYesterday:disabled{opacity:.6;cursor:wait}
+#page-dashboard .dashboard-workforce-track-v616eq i.r102-unclassified{background:repeating-linear-gradient(135deg,#7e8d9d 0 5px,#a0adba 5px 10px);box-shadow:none}
+#page-dashboard .dashboard-workforce-legend-v616eq .r102-unclassified::before{background:#8191a3}
+#page-dashboard .dashboard-workforce-counts-v616eq .r102-unclassified{color:#475569}
+#page-dashboard .dashboard-workforce-counts-v616eq .r102-unclassified b{font-weight:700}
+body:is(.dark,.theme-dark,.dark-mode) #r102DashboardDateNote,html[data-theme="dark"] #r102DashboardDateNote{background:#392c17;color:#fde4a5;border-color:#80612a}
+body:is(.dark,.theme-dark,.dark-mode) #r102DashThroughYesterday,html[data-theme="dark"] #r102DashThroughYesterday{color:#bfe5fa;border-color:#517d96}
+body:is(.dark,.theme-dark,.dark-mode) #page-dashboard .dashboard-workforce-counts-v616eq .r102-unclassified,html[data-theme="dark"] #page-dashboard .dashboard-workforce-counts-v616eq .r102-unclassified{color:#c6d4df}
+#portalViewHome .r102-home-actions{display:grid;gap:9px;grid-template-columns:1fr; margin:12px 0 16px}
+#portalViewHome .r102-home-actions .portal-quick-launch-v616ai{margin:0}
+#portalViewHome .r102-home-time{font:inherit;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:2px;padding:13px 15px;min-height:54px;border-radius:14px;border:1px solid #a8c8df;background:#edf7fe;color:#164f70;text-align:left;cursor:pointer}
+#portalViewHome .r102-home-time span{font-weight:700;font-size:14px}
+#portalViewHome .r102-home-time small{font-weight:400;font-size:12px;line-height:1.4}
+#portalViewHome .r102-home-time:focus-visible,#r102DashThroughYesterday:focus-visible{outline:3px solid #428cc1;outline-offset:2px}
+#portalViewHome .portal-today-times strong{font-variant-numeric:tabular-nums;font-size:clamp(24px,5.5vw,32px)!important}
+#portalViewHome .portal-status-line{font-size:12px!important;line-height:1.5!important}
+#portalViewHome .portal-home-date-toggle-v61509 button{min-height:40px}
+body:is(.dark,.theme-dark,.dark-mode) #portalViewHome .r102-home-time,html[data-theme="dark"] #portalViewHome .r102-home-time{background:#19374b;color:#bee5fb;border-color:#476e88}
+@media(min-width:620px){#portalViewHome .r102-home-actions{grid-template-columns:minmax(0,1fr) minmax(0,1.35fr)}}
+@media(prefers-reduced-motion:reduce){#portalViewHome .r102-home-time,#page-dashboard #r102DashThroughYesterday{transition:none!important}}

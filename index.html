@@ -14,6 +14,7 @@
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin/>
 <link href="./app.css?v=6.16-team-min1-multiunit-20261202" rel="stylesheet"/>
 <link href="./ux-r101.css?v=20261216-r101" rel="stylesheet"/>
+<link href="./ux-r102.css?v=20261216-r102" rel="stylesheet"/>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style id="team-membership-r7-ui">
 #teamMembershipOrgPickerR1{flex:0 0 auto;margin:0 10px 6px;padding:6px 9px;border:1px solid currentColor;border-color:var(--border,#94a3b866);border-radius:8px;font-size:12px;min-width:0}
@@ -174,6 +175,7 @@
   <span class="dashboard-context-status-v616dw" id="dashboardContextStatusV616DW">รอข้อมูล</span>
 </div>
 
+<div class="r102-dashboard-date-note" id="r102DashboardDateNote" role="status" hidden></div>
 <div class="dashboard-view-tabs-v616h" role="tablist" aria-label="มุมมอง Dashboard">
 <button type="button" class="dashboard-view-tab-v616h active" id="dashboardOverviewTabV616H" data-dashboard-view-v616h="overview" role="tab" aria-selected="true" aria-controls="dashboardViewOverviewV616H">
 <span class="dashboard-tab-icon-v616h">▦</span><span><b>ภาพรวมผู้จัดการ</b><small>งานที่ต้องทำ • KPI • จุดตัดสินใจ</small></span>
@@ -191,6 +193,7 @@
 <button type="button" data-dashboard-range-v616h="7D">7 วัน</button>
 <button type="button" data-dashboard-range-v616h="15D">15 วัน</button>
 <button type="button" data-dashboard-range-v616h="MONTH">เดือนนี้</button>
+<button type="button" id="r102DashThroughYesterday" class="r102-dash-yesterday" title="คงวันเริ่มต้นเดิมและค้นหาถึงเมื่อวาน" hidden>ถึงเมื่อวาน</button>
 </div>
 <div class="toolbar enterprise-filterbar dashboard-filter-grid-v616eq">
 <div class="field dashboard-date-field-v616eq"><label>วันที่เริ่มต้น</label><input class="input" id="dashStart" type="date"/></div>
@@ -231,7 +234,7 @@
       <div class="panel-header">
         <div><h3>จำนวนช่างเทคนิคตามพื้นที่</h3><p>กรุงเทพฯ vs ตจว. แยก รถยนต์ • มอเตอร์ไซค์ • สนับสนุน</p></div>
         <div class="dashboard-workforce-legend-v616eq" aria-label="คำอธิบายประเภทช่าง">
-          <span class="car">รถยนต์</span><span class="motorcycle">มอเตอร์ไซค์</span><span class="support">สนับสนุน</span>
+          <span class="car">รถยนต์</span><span class="motorcycle">มอเตอร์ไซค์</span><span class="support">สนับสนุน</span><span class="r102-unclassified">รอกำหนดประเภท</span>
         </div>
       </div>
       <div class="panel-body" id="dashboardWorkforceAreaChartV616EQ">
@@ -3711,5 +3714,6 @@
 <script src="./attendance-recovery-r88.js?v=20261216-r98"></script>
 <script src="./attendance-evaluation-r96.js?v=20261216-r101"></script>
 <script src="./ux-r101.js?v=20261216-r101"></script>
+<script src="./ux-r102.js?v=20261216-r102"></script>
 </body>
 </html>

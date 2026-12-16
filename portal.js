@@ -118,13 +118,25 @@
         ? addDays(today(),-1)
         : today();
       btn.classList.toggle("active",target===d);
+      btn.setAttribute("aria-pressed",String(target===d));
     });
   }
 
-  function homePunchCaptionV61509(hasPunch,isPast,kind){
-    if(hasPunch)return"บันทึกแล้ว";
-    if(isPast)return kind==="in"?"ไม่มีเวลาเข้า":"ไม่มีเวลาออก";
-    return kind==="in"?"ยังไม่เข้า":"ยังไม่ออก";
+  function homePunchCaptionV61509(hasPunch,nonwork,kind){
+    if(hasPunch)return"พบเวลาที่ระบบได้รับ";
+    if(nonwork)return"—";
+    return kind==="in"?"ยังไม่พบเวลาเข้า":"ยังไม่พบเวลาออก";
+  }
+
+  // The calendar may not yet contain a calculation result; do not label a missing pair "ปกติ".
+  function homeAttendanceLabelR102(meta,inValue,outValue){
+    if(["off","holiday"].includes(meta.tone)){
+      if(inValue&&outValue)return "พบเวลาเข้า–ออกในวันหยุด";
+      if(inValue||outValue)return "วันหยุด · พบเวลาบางส่วน";
+      return meta.label;
+    }
+    if(["leave","suspension","neutral","danger","late","early"].includes(meta.tone))return meta.label;
+    return inValue&&outValue?"พบเวลาเข้า–ออก":inValue||outValue?"พบเวลาบางส่วน":"ยังไม่พบข้อมูลลงเวลา";
   }
 
   function renderToday(){
@@ -143,10 +155,11 @@
     const v=shiftVisual(r);
     const second=specialSecondLine(r);
     const partial=partialLeaveTextV61511(r);
-    const isPast=focus<today();
+    const nonwork=["off","holiday","leave","suspension"].includes(meta.tone);
 
     const inValue=r.first_in||r.actual_in_at;
     const outValue=r.last_out||r.actual_out_at;
+    const homeStatus=homeAttendanceLabelR102(meta,inValue,outValue);
 
     const topCaption=
       special
@@ -164,7 +177,7 @@
     box.innerHTML=`
       <div class="portal-today-main">
         <div class="portal-today-shift">
-          <span>${esc(meta.label)}</span>
+          <span>${esc(homeStatus)}</span>
           <strong>
             <i class="portal-today-shift-icon">${esc(v.icon)}</i>
             ${esc(v.display||"-")}
@@ -180,12 +193,12 @@
         <div>
           <span>เวลาเข้า</span>
           <strong>${esc(fmtTime(inValue))}</strong>
-          <small>${esc(meta.tone==="suspension"?"วันพักงาน":homePunchCaptionV61509(!!inValue,isPast,"in"))}</small>
+          <small>${esc(meta.tone==="suspension"?"วันพักงาน":homePunchCaptionV61509(!!inValue,nonwork,"in"))}</small>
         </div>
         <div>
           <span>เวลาออก</span>
           <strong>${esc(fmtTime(outValue))}</strong>
-          <small>${esc(meta.tone==="suspension"?"วันพักงาน":homePunchCaptionV61509(!!outValue,isPast,"out"))}</small>
+          <small>${esc(meta.tone==="suspension"?"วันพักงาน":homePunchCaptionV61509(!!outValue,nonwork,"out"))}</small>
         </div>
       </div>
 
@@ -208,9 +221,7 @@
 
       <div class="portal-status-line">
         <span class="portal-status-dot"></span>
-        <b>${esc(v.display||"-")}</b>
-        • ${special?`รูปแบบงาน: ${esc(special)} • `:""}${partial?`ลาบางส่วน • `:""}
-        ${esc(meta.label)}
+        <span>เวลาแสดงตามข้อมูลที่ระบบได้รับ · ดูผลประเมินในเมนูเวลาทำงาน</span>
       </div>`;
   }
 
@@ -1992,7 +2003,7 @@
     if(!(await restore())){showAuth();setAuthTab(teamToken?"activate":"login");}
     if("serviceWorker" in navigator){
       try{
-        const reg=await navigator.serviceWorker.register("./portal-sw.js?v=6.16-r101-20261216",{updateViaCache:"none"});
+        const reg=await navigator.serviceWorker.register("./portal-sw.js?v=6.16-r102-20261216",{updateViaCache:"none"});
         await reg.update();
       }catch(_){}
     }

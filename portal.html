@@ -17,6 +17,7 @@
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin/>
   <link rel="stylesheet" href="./portal.css?v=6.15.29-portal-r3-20261130"/>
   <link rel="stylesheet" href="./ux-r101.css?v=20261216-r101"/>
+  <link rel="stylesheet" href="./ux-r102.css?v=20261216-r102"/>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
@@ -113,18 +114,22 @@
           <div class="portal-empty">กำลังโหลดข้อมูลกะ...</div>
         </article>
 
+        <div class="r102-home-actions">
+          <button type="button" class="r102-home-time" data-portal-nav="time"><span>ดูเวลาทำงาน</span><small>ตรวจเวลาเข้า–ออกและผลประเมิน</small></button>
+          <button type="button" class="portal-quick-launch-v616ai" id="portalQuickRequestLauncherV616AI">
+          <span class="portal-quick-launch-icon-v616ai"><svg class="portal-ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>
+          <span class="portal-quick-launch-copy-v616ai"><strong>สร้างคำขอ / แจ้งข้อมูล</strong><small>รับรองเวลา · สลับวันหยุด · ลา</small></span>
+          <span class="portal-quick-launch-arrow-v616ai">›</span>
+        </button>
+        </div>
+
         <section class="portal-same-shift-team-v61509" id="portalSameShiftTeamV61509">
           <div class="portal-same-shift-loading-v61509">กำลังตรวจสอบสมาชิกทีมปฏิบัติงาน...</div>
         </section>
 
         <div class="portal-section-title"><div><span>กะของฉัน</span><strong>7 วันข้างหน้า</strong></div><button class="portal-text-btn" data-portal-nav="schedule">ดูปฏิทิน</button></div>
         <div class="portal-week-strip" id="portalWeekStrip"></div>
-        <div class="portal-quick-title"><span>บริการสำหรับฉัน</span><strong>ทำรายการได้รวดเร็ว</strong></div>
-        <button type="button" class="portal-quick-launch-v616ai" id="portalQuickRequestLauncherV616AI">
-          <span class="portal-quick-launch-icon-v616ai"><svg class="portal-ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>
-          <span class="portal-quick-launch-copy-v616ai"><strong>สร้างคำขอ / แจ้งข้อมูล</strong><small>เลือกประเภทคำขอจาก 4 รายการ</small></span>
-          <span class="portal-quick-launch-arrow-v616ai">›</span>
-        </button>
+
       </section>
 
       <section id="portalViewSchedule" class="portal-view">
@@ -276,7 +281,7 @@
     </div>
   </div>
 
-  <script src="./portal.js?v=6.16-r101-20261216"></script>
+  <script src="./portal.js?v=6.16-r102-20261216"></script>
   <script src="./ux-r101.js?v=20261216-r101"></script>
 </body>
 </html>
