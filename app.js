@@ -4376,6 +4376,17 @@ window.tcIsDayShiftCode = value =>
 
     // FIX16 ATT-FILTER-R1 — keep each child list inside its selected parent.
     let attendanceHierarchyRequestR1 = 0;
+    // R115: a pending hierarchy refresh must not overwrite a new selection or allow a broad search.
+    let attendanceHierarchyLoadingR115 = false;
+    function setAttendanceHierarchyLoadingR115(loading) {
+      attendanceHierarchyLoadingR115 = loading;
+      if (loading) void toggleAttendanceEmployeeDropdown(false);
+      for (const id of ['attZone','attSubArea','attDepartment','attEmployeeToggle']) {
+        const control = $(id);
+        if (control) control.disabled = loading;
+      }
+      syncAttendanceFilterFirstButtonV616br();
+    }
     function attendanceNarrowOrgContractR1(contract,area,subArea="") {
       if (!contract?.strict) return contract;
       const a=orgScopeNormalizeV616L(area), b=orgScopeNormalizeV616L(subArea);
@@ -4386,6 +4397,7 @@ window.tcIsDayShiftCode = value =>
     }
     async function loadAttendanceFilterOptions(preserve = true) {
       const requestId = ++attendanceHierarchyRequestR1;
+      setAttendanceHierarchyLoadingR115(true);
       const oldArea = preserve ? String(val("attZone") || "") : "";
       const oldSubArea = preserve ? String(val("attSubArea") || "") : "";
       const oldDepartment = preserve ? String(val("attDepartment") || "") : "";
@@ -4532,9 +4544,12 @@ window.tcIsDayShiftCode = value =>
       } catch (err) {
         if (requestId !== attendanceHierarchyRequestR1) return;
         toast(`โหลดตัวกรองรายละเอียดเวลาไม่สำเร็จ: ${humanError(err)}`, "error");
+      } finally {
+        if (requestId === attendanceHierarchyRequestR1) {
+          try { invalidateAttendanceEmployeeOptions(preserve); }
+          finally { setAttendanceHierarchyLoadingR115(false); }
+        }
       }
-
-      if (requestId === attendanceHierarchyRequestR1) invalidateAttendanceEmployeeOptions(preserve);
     }
 
     function fillSearchableAttendanceFilter(
@@ -8060,6 +8075,12 @@ window.tcIsDayShiftCode = value =>
     function syncAttendanceFilterFirstButtonV616br() {
       const button = $("loadAttendanceBtn");
       if (!button) return;
+      if (attendanceHierarchyLoadingR115) {
+        button.disabled = true;
+        button.title = 'กำลังโหลดตัวกรอง โปรดรอสักครู่';
+        setAttendanceLoadStatusV616br('loading','กำลังโหลดตัวกรอง โปรดรอสักครู่…');
+        return;
+      }
       const blocked =
         attendanceRealRoleV616br() === "HR_ADMIN"
         && !attendanceHrHasIntentionalFilterV616br();
@@ -8095,6 +8116,10 @@ window.tcIsDayShiftCode = value =>
     }
 
     async function loadAttendance(eventOrOptions = null) {
+      if (attendanceHierarchyLoadingR115) {
+        syncAttendanceFilterFirstButtonV616br();
+        return;
+      }
       if (!attendanceHrHasIntentionalFilterV616br()) {
         prepareAttendanceFilterFirstV616br();
         if (eventOrOptions?.type === "click") {
