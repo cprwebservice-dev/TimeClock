@@ -10,7 +10,7 @@ BEGIN
  OR md5(pg_get_functiondef('ta_uta_prod_private.run_s043_recovery_r124(text,integer,boolean)'::regprocedure)) IS DISTINCT FROM 'b2a0f66c596ba812f2b8abbf5f7c0a50'
  OR md5(pg_get_functiondef('ta_uta_prod_private.run_single_window_r125(text,integer,boolean)'::regprocedure)) IS DISTINCT FROM '6a88f0f91f2c14e7f39791bd82c364ed'
  OR md5(pg_get_functiondef('ta_uta_prod_private.discover_s043_pairs_r124(integer,text)'::regprocedure)) IS DISTINCT FROM '0fde9782d065e8ab3fb52c82ee8f2832'
- OR md5(pg_get_functiondef('ta_uta_prod_private.discover_single_window_r125(integer,text)'::regprocedure)) IS DISTINCT FROM 'ecf8e61b2b970567b74cee842de701da'
+ OR md5(pg_get_functiondef('ta_uta_prod_private.discover_single_window_r125(integer,text)'::regprocedure)) IS DISTINCT FROM 'ecf8e61b2f970567b74cee842de701da'
  OR md5(pg_get_functiondef('ta_uta_prod_private.refresh_latest_email_evaluation_r95(date)'::regprocedure)) IS DISTINCT FROM '3241fef541348d88eb584b0ef262d652'
  THEN RETURN jsonb_build_object('status','STOP_BASELINE_CHANGED'); END IF;
  r:=ta_uta_prod_private.tick_recovery_r133();
