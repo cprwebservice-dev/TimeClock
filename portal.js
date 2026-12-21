@@ -707,9 +707,9 @@
 
   function attendanceStatusMetaV61503(status){
     const s=String(status||"").toUpperCase();
-    if(s==="PRELIMINARY_MISSING_BOTH")return{label:"ขาดงาน (เบื้องต้น)",tone:"absence",icon:"!"};
-    if(s==="PRELIMINARY_MISSING_IN")return{label:"ไม่พบเวลาเข้า (เบื้องต้น)",tone:"late",icon:"!"};
-    if(s==="PRELIMINARY_MISSING_OUT")return{label:"ไม่พบเวลาออก (เบื้องต้น)",tone:"late",icon:"!"};
+    if(s==="PRELIMINARY_MISSING_BOTH")return{label:"ขาดงาน",tone:"absence",icon:"!"};
+    if(s==="PRELIMINARY_MISSING_IN")return{label:"ไม่พบเวลาเข้า",tone:"late",icon:"!"};
+    if(s==="PRELIMINARY_MISSING_OUT")return{label:"ไม่พบเวลาออก",tone:"late",icon:"!"};
     if(s==="MISSING_IN")return{label:"ไม่พบเวลาเข้า",tone:"late",icon:"!"};
     if(s==="MISSING_OUT")return{label:"ไม่พบเวลาออก",tone:"late",icon:"!"};
     if(s==="COVERAGE_UNKNOWN")return{label:"ยังยืนยันข้อมูลไม่ได้",tone:"late",icon:"◷"};
