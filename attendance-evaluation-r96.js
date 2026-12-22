@@ -1,4 +1,5 @@
-/* R96: read-only, scoped, preliminary attendance evaluation for the dashboard.
+/* R190: bounded dashboard requests and timeout-only subdivision; retains R96 read-only/scoped contract.
+   R96: read-only, scoped, preliminary attendance evaluation for the dashboard.
    Never changes the original attendance totals, payroll or certification.
    Loads sequentially after the original dashboard request has settled. */
 (()=>{
@@ -59,21 +60,41 @@
     const button=byId('dashboardEvaluationRefreshR96');button.disabled=true;
     show('กำลังตรวจผลจาก TextTime ตามสิทธิ์และตัวกรองที่เลือก…');
     const collected=[];
-    try{
-      for(let d=from;d<=to;d=add(d,7)){
-        if(!current(c,id))return;
-        const last=add(d,6)<to?add(d,6):to;
-        const {data,error}=await c.client.rpc('ta_get_dashboard_latest_evaluation_r96',{p_start_date:d,p_end_date:last,p_side_id:side||null,p_division_id:division||null,p_zone:zone||null,p_org_id:org||null});
-        if(!current(c,id))return;
-        if(error||!data||data.provisional!==true)throw new Error('READ_FAILED');
-        if(data.status==='WAIT_IMPORT'){show('กำลังรับข้อมูลต้นทาง กรุณาตรวจอีกครั้งหลังประมวลผลไฟล์');return;}
-        if(!['READY','WAIT_EXPORT_OR_CLOSED'].includes(data.status))throw new Error('CHECK_WITHHELD');
-        if(!Array.isArray(data.daily))throw new Error('INVALID_RESULT');
-        if(data.daily.length!==Number(data.verified_days))throw new Error('INVALID_RESULT');
-        for(const r of data.daily){
-          if(!isoDate.test(r.work_date)||r.work_date<d||r.work_date>last||['missing_both','missing_in','missing_out'].some(k=>!Number.isSafeInteger(Number(r[k]))||Number(r[k])<0))throw new Error('INVALID_RESULT');
-          collected.push({work_date:r.work_date,missing_both:Number(r.missing_both),missing_in:Number(r.missing_in),missing_out:Number(r.missing_out)});
+    // R190: seven-day requests exceeded PostgreSQL's statement timeout at full HR scope.
+    // Start at three days, split only confirmed timeouts, and never publish incomplete totals.
+    const days=(a,b)=>Math.round((Date.parse(b)-Date.parse(a))/86400000)+1;
+    let checked=0;
+    async function readRange(d,last){
+      if(!current(c,id))throw new Error('STALE_REQUEST');
+      const {data,error}=await c.client.rpc('ta_get_dashboard_latest_evaluation_r96',{p_start_date:d,p_end_date:last,p_side_id:side||null,p_division_id:division||null,p_zone:zone||null,p_org_id:org||null});
+      if(!current(c,id))throw new Error('STALE_REQUEST');
+      if(error){
+        if(error.code==='57014'){
+          if(d===last)throw new Error('QUERY_TIMEOUT');
+          const middle=add(d,Math.floor((days(d,last)-1)/2));
+          await readRange(d,middle);
+          await readRange(add(middle,1),last);
+          return;
         }
+        if(error.code==='42501'||error.code==='PGRST301')throw new Error('ACCESS_REQUIRED');
+        throw new Error('READ_FAILED');
+      }
+      if(!data||data.provisional!==true)throw new Error('INVALID_RESULT');
+      if(data.status==='WAIT_IMPORT')throw new Error('WAIT_IMPORT');
+      if(data.status==='BASELINE_CHANGED')throw new Error('BASELINE_CHANGED');
+      if(!['READY','WAIT_EXPORT_OR_CLOSED'].includes(data.status))throw new Error('CHECK_WITHHELD');
+      if(!Array.isArray(data.daily)||data.daily.length!==Number(data.verified_days))throw new Error('INVALID_RESULT');
+      for(const r of data.daily){
+        if(!isoDate.test(r.work_date)||r.work_date<d||r.work_date>last||['missing_both','missing_in','missing_out'].some(k=>!Number.isSafeInteger(Number(r[k]))||Number(r[k])<0))throw new Error('INVALID_RESULT');
+        collected.push({work_date:r.work_date,missing_both:Number(r.missing_both),missing_in:Number(r.missing_in),missing_out:Number(r.missing_out)});
+      }
+      checked+=days(d,last);
+      show('กำลังตรวจผลจาก TextTime: '+checked+' / '+days(from,to)+' วันตามตัวกรองที่เลือก…');
+    }
+    try{
+      for(let d=from;d<=to;d=add(d,3)){
+        if(!current(c,id))return;
+        await readRange(d,add(d,2)<to?add(d,2):to);
       }
       if(!current(c,id))return;
       if(new Set(collected.map(r=>r.work_date)).size!==collected.length)throw new Error('INVALID_RESULT');
@@ -82,8 +103,12 @@
       const sums=rows.reduce((a,r)=>({missing_both:a.missing_both+r.missing_both,missing_in:a.missing_in+r.missing_in,missing_out:a.missing_out+r.missing_out}),{missing_both:0,missing_in:0,missing_out:0});
       show('ตรวจได้ '+rows.length+' วัน จาก '+(Math.round((Date.parse(to)-Date.parse(from))/86400000)+1)+' วันที่ถึงกำหนด · แยกจากยอดหลักและผลรับรอง · อาจเปลี่ยนเมื่อได้รับข้อมูลใหม่',sums);
       byId('dashboardEvaluationExportR96').disabled=false;
-    }catch(_){
-      if(current(c,id)){rows=[];show('ยังตรวจผลเบื้องต้นไม่สำเร็จ กรุณาตรวจอีกครั้ง');}
+    }catch(e){
+      if(current(c,id)){
+        rows=[];
+        const messages={QUERY_TIMEOUT:'ตรวจผลใช้เวลาเกินกำหนด แม้ตรวจทีละวันแล้ว กรุณาลดช่วงวันที่หรือลองใหม่',WAIT_IMPORT:'กำลังรับข้อมูลต้นทาง กรุณาตรวจอีกครั้งหลังประมวลผลไฟล์',BASELINE_CHANGED:'ระบบระงับผลตรวจเบื้องต้นเนื่องจากมีการเปลี่ยนแปลงเงื่อนไขตรวจสอบ',ACCESS_REQUIRED:'ไม่สามารถตรวจผลได้ด้วยสิทธิ์ปัจจุบัน กรุณาตรวจสอบการเข้าสู่ระบบ',INVALID_RESULT:'ผลตรวจไม่ครบหรือไม่ตรงตามรูปแบบ ระบบจึงไม่แสดงยอด'};
+        show(messages[e?.message]||'ยังตรวจผลเบื้องต้นไม่สำเร็จ กรุณาตรวจอีกครั้ง');
+      }
     }finally{
       if(current(c,id))button.disabled=false;
     }
