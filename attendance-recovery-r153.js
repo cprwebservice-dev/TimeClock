@@ -1,4 +1,4 @@
-/* R153 · HR Admin Recovery Monitor · current recovery inventory + legacy R98 details */
+/* R245 · distinguish current preliminary evaluation within R153 context review; audit progress unchanged. */
 (()=>{
 "use strict";
 const $=id=>document.getElementById("r88-"+id),num=new Intl.NumberFormat('th-TH',{maximumFractionDigits:0});
@@ -38,6 +38,7 @@ function r153Message(message,kind='warn'){
 function mergeR153(parts,s,e){
  const summary=Object.fromEntries(R153_SUM_KEYS.map(k=>[k,0]));let cursor=s,selected=0;
  summary.import_pending=0;summary.active_jobs=7;summary.recent_cron_failures=0;
+ summary.context_evaluated_current=0;let evaluationContextAvailable=true;
  const daily=[],times=[],states=[];
  for(const part of parts){
    const a=part?.summary;
@@ -52,6 +53,12 @@ function mergeR153(parts,s,e){
      daily.push(x);
    }
    if(part.daily.filter(x=>x.mature).length!==a.mature_days)throw Error('R153 maturity mismatch');
+   // R245 is additive: preserve the R153 audit denominator and require parity before displaying the split.
+   if(a.context_evaluated_current==null){evaluationContextAvailable=false;}
+   else {
+     if(!r153ValidNumber(a.context_evaluated_current)||a.context_evaluated_current>a.context_review||a.context_review_without_current_evaluation!==a.context_review-a.context_evaluated_current||a.pending_excluding_current_evaluation_context!==a.remaining-a.context_evaluated_current||!part.daily.every(x=>r153ValidNumber(x.context_evaluated_current)&&x.context_evaluated_current<=x.context_review)||part.daily.reduce((n,x)=>n+x.context_evaluated_current,0)!==a.context_evaluated_current)throw Error('Invalid R245 evaluation context');
+     summary.context_evaluated_current+=a.context_evaluated_current;
+   }
    for(const k of R153_SUM_KEYS)summary[k]+=a[k];
    summary.import_pending=Math.max(summary.import_pending,a.import_pending);
    summary.active_jobs=Math.min(summary.active_jobs,a.active_jobs);
@@ -62,7 +69,7 @@ function mergeR153(parts,s,e){
  summary.remaining=R153_REVIEW_KEYS.reduce((n,k)=>n+summary[k],0);summary.tracked_total=summary.verified_current+summary.remaining;
  summary.progress_pct=summary.tracked_total>0?100*summary.verified_current/summary.tracked_total:null;
  const checkedScopeClear=selected===summary.requested_days&&selected===summary.mature_days&&states.every(x=>x==='CHECKED_SCOPE_CLEAR')&&summary.remaining===0&&summary.protected===0&&summary.outside_master_review===0&&summary.master_no_rows_no_signal===0&&summary.one_row_missing===0&&summary.incomplete_no_evaluation===0&&summary.import_pending===0&&summary.active_jobs===7&&summary.recent_cron_failures===0&&summary.independent_fresh_days===summary.mature_days&&summary.independent_mismatch_days===0&&summary.csv_mode_conflict_receipts===0;
- return {start:s,end:e,summary,selected,daily,oldest:times.sort()[0],latest:times[times.length-1],checkedScopeClear};
+ return {start:s,end:e,summary,selected,daily,oldest:times.sort()[0],latest:times[times.length-1],checkedScopeClear,evaluationContextAvailable};
 }
 async function loadR153(s,e,ac,key,g){
  const parts=[];
@@ -93,7 +100,12 @@ function renderR153(report){
  tile('ขอบเขตพนักงาน-วันที่ตรวจ',a.master_employee_days,'ตาม Employee Master และวันที่มีไฟล์วันนั้น/วันถัดไปผ่านการตรวจ');
  tile('มี Audit ผ่าน Postcheck (สะสม)',a.audit_verified,'รวม Audit รุ่นเดิมและ R138–R152 แบบไม่ซ้ำ; อาจมีหลักฐานใหม่ที่ต้องตรวจอีก','good');
  tile('พบเวลาในช่วงจับเวลา',a.window_review,'มีหลักฐานให้ตรวจ endpoint ที่ขาด ไม่ถือว่าตกหล่นยืนยันแล้ว',a.window_review?'warn':'good');
- tile('รอตรวจบริบทกะ/แถว Attendance',a.context_review,'รวมวันไม่มีแถวแต่พบหลักฐานและ Audit ที่ยังไม่สอดคล้อง',a.context_review?'warn':'good');
+ tile('รอตรวจบริบทกะ/แถว Attendance (รวม)',a.context_review,'รวมวันไม่มีแถว หลักฐานนอกช่วงจับเวลา และ Audit ที่ยังไม่สอดคล้อง',a.context_review?'warn':'good');
+ if(report.evaluationContextAvailable){
+   tile('ในกลุ่มนี้: มีผลประเมินล่าสุดสอดคล้อง',a.context_evaluated_current,'ผล TextTime เบื้องต้นตรงกับข้อมูลและไฟล์ที่ตรวจ ไม่ใช่การรับรองเวลา และไม่เพิ่มยอด Audit','good');
+   tile('รอตรวจบริบทอื่น',a.context_review-a.context_evaluated_current,'ยังไม่พบผลประเมินล่าสุดที่เข้าเกณฑ์แยกกลุ่ม',a.context_review>a.context_evaluated_current?'warn':'good');
+   tile('รอตรวจรวมหลังแยกกลุ่มประเมินแล้ว',a.remaining-a.context_evaluated_current,'เพื่อจัดลำดับงาน; ไม่เปลี่ยนเปอร์เซ็นต์กู้คืน R153',a.remaining>a.context_evaluated_current?'warn':'good');
+ }
  tile('มีเวลาเพิ่ม อาจต้องประเมินใหม่',a.additional_punch_review,'พบหลักฐานในหน้าต่างจับเวลาของคู่ที่มีอยู่',a.additional_punch_review?'warn':'good');
  tile('GF Pending เข้าเกณฑ์',a.gf_pending,'เฉพาะวันที่ผ่านการตรวจไฟล์วันถัดไป',a.gf_pending?'warn':'good');
  tile('รอ Postcheck',a.postcheck_pending,'ผลหลังบันทึกยังไม่ผ่านการยืนยัน',a.postcheck_pending?'warn':'good');
