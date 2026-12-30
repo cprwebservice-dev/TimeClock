@@ -1,3 +1,4 @@
+/* R301: cancel stale dashboard evaluation, two-day sequential requests, no overlap with Monitor. */
 /* R190: bounded dashboard requests and timeout-only subdivision; retains R96 read-only/scoped contract.
    R96: read-only, scoped, preliminary attendance evaluation for the dashboard.
    Never changes the original attendance totals, payroll or certification.
@@ -9,7 +10,7 @@
   const filters=new Set(['dashStart','dashEnd','dashSide','dashDivision','dashZone','dashDepartment']);
   const isoDate=/^\d{4}-\d{2}-\d{2}$/;
   const format=n=>Number(n).toLocaleString('th-TH');
-  let generation=0, rows=[], context=null;
+  let generation=0, rows=[], context=null, controller=null;
   const add=(date,days)=>{const d=new Date(date+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);};
   const today=()=>{const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const v=t=>parts.find(p=>p.type===t)?.value;return [v('year'),v('month'),v('day')].join('-');};
   function make(tag,text,cls){const el=document.createElement(tag);if(cls)el.className=cls;if(text!=null)el.textContent=text;return el;}
@@ -30,7 +31,7 @@
     section.append(note,status,cards);main.insertAdjacentElement('afterend',section);return section;
   }
   function clear(){
-    generation++;rows=[];context=null;
+    generation++;controller?.abort();controller=null;rows=[];context=null;
     const section=byId('dashboardEvaluationR96');if(section){section.hidden=true;section.style.display='none';}
     byId('dashboardEvaluationCardsR96')?.replaceChildren();const b=byId('dashboardEvaluationExportR96');if(b)b.disabled=true;
   }
@@ -56,17 +57,20 @@
     section.hidden=false;section.style.display='block';
     if(to<from){show('ยังไม่มีวันทำงานที่ถึงกำหนดตรวจข้อมูล');return;}
     if(to>add(from,30)){show('เลือกช่วงตรวจผลไม่เกิน 31 วัน แล้วโหลด Dashboard อีกครั้ง');return;}
+    const ac=new AbortController();controller=ac;
     const c={payload,user:s.user.id,client:s.client,from,to,key},id=++generation;context=c;
     const button=byId('dashboardEvaluationRefreshR96');button.disabled=true;
     show('กำลังตรวจผลจาก TextTime ตามสิทธิ์และตัวกรองที่เลือก…');
     const collected=[];
     // R190: seven-day requests exceeded PostgreSQL's statement timeout at full HR scope.
-    // Start at three days, split only confirmed timeouts, and never publish incomplete totals.
+    // R301: start at two days, split only confirmed timeouts, and never publish incomplete totals.
     const days=(a,b)=>Math.round((Date.parse(b)-Date.parse(a))/86400000)+1;
     let checked=0;
     async function readRange(d,last){
       if(!current(c,id))throw new Error('STALE_REQUEST');
-      const {data,error}=await c.client.rpc('ta_get_dashboard_latest_evaluation_r96',{p_start_date:d,p_end_date:last,p_side_id:side||null,p_division_id:division||null,p_zone:zone||null,p_org_id:org||null});
+      let request=c.client.rpc('ta_get_dashboard_latest_evaluation_r96',{p_start_date:d,p_end_date:last,p_side_id:side||null,p_division_id:division||null,p_zone:zone||null,p_org_id:org||null});
+      if(typeof request.abortSignal==='function')request=request.abortSignal(ac.signal);
+      const {data,error}=await request;
       if(!current(c,id))throw new Error('STALE_REQUEST');
       if(error){
         if(error.code==='57014'){
@@ -92,9 +96,9 @@
       show('กำลังตรวจผลจาก TextTime: '+checked+' / '+days(from,to)+' วันตามตัวกรองที่เลือก…');
     }
     try{
-      for(let d=from;d<=to;d=add(d,3)){
+      for(let d=from;d<=to;d=add(d,2)){
         if(!current(c,id))return;
-        await readRange(d,add(d,2)<to?add(d,2):to);
+        await readRange(d,add(d,1)<to?add(d,1):to);
       }
       if(!current(c,id))return;
       if(new Set(collected.map(r=>r.work_date)).size!==collected.length)throw new Error('INVALID_RESULT');
@@ -111,6 +115,7 @@
       }
     }finally{
       if(current(c,id))button.disabled=false;
+      if(controller===ac)controller=null;
     }
   }
   function download(){
@@ -120,5 +125,7 @@
   }
   document.addEventListener('change',e=>{if(filters.has(e.target?.id))clear();});
   document.addEventListener('click',e=>{if(e.target?.closest?.('#loadDashboardBtn,[data-go-page],[data-logout]'))clear();});
+  document.addEventListener('timeclock:recovery-loading-r301',clear);
+  window.addEventListener('timeclock:auth-signed-out',clear);
   document.addEventListener('timeclock:dashboard-load-settled-r1',()=>{void start();});
 })();
