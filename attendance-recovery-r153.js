@@ -1,3 +1,4 @@
+/* R302 · exact disjoint R98 date batches + full-range distinct-code triage. */
 /* R301 · bounded sequential reads, timeout-only splitting, fast base monitor first. */
 /* R245 · distinguish current preliminary evaluation within R153 context review; audit progress unchanged. */
 (()=>{
@@ -71,6 +72,63 @@ function mergeR153(parts,s,e){
  summary.progress_pct=summary.tracked_total>0?100*summary.verified_current/summary.tracked_total:null;
  const checkedScopeClear=selected===summary.requested_days&&selected===summary.mature_days&&states.every(x=>x==='CHECKED_SCOPE_CLEAR')&&summary.remaining===0&&summary.protected===0&&summary.outside_master_review===0&&summary.master_no_rows_no_signal===0&&summary.one_row_missing===0&&summary.incomplete_no_evaluation===0&&summary.import_pending===0&&summary.active_jobs===7&&summary.recent_cron_failures===0&&summary.independent_fresh_days===summary.mature_days&&summary.independent_mismatch_days===0&&summary.csv_mode_conflict_receipts===0;
  return {start:s,end:e,summary,selected,daily,oldest:times.sort()[0],latest:times[times.length-1],checkedScopeClear,evaluationContextAvailable};
+}
+// R302: combine disjoint date batches. Do not sum distinct employee codes across batches;
+// the full-range triage RPC reads those exact distinct counts once under the same HR guard.
+const R302_DAILY_KEYS=['total_employee_days','complete_pair','blank_both','partial','missing_aw','missing_calc','raw_same_day','window_review','raw_same_day_only_review','protected_raw','workday_no_raw_signal','offday_raw_review','gf_pending','raw_worklist_no_rows','recovered_verified','pending_postcheck','postcheck_failed'];
+const R302_CSV_KEYS=['total_rows','inserted_rows','duplicate_rows','held_rows','unmatched_rows'];
+function mergeR98R302(parts,meta,s,e){
+ if(!parts.length||meta?.version!=='R302_META'||meta.start_date!==s||meta.end_date!==e||meta.triage?.version!=='R98'||!Number.isFinite(Date.parse(meta.as_of)))throw Error('Invalid R302 meta');
+ const summary=Object.fromEntries(R302_DAILY_KEYS.map(k=>[k,0])),csv=Object.fromEntries(R302_CSV_KEYS.map(k=>[k,0])),audit={total:0,verified:0,pending:0,failed:0};
+ const daily=[],times=[],lanes=new Map(),ready=new Map(),holds=new Map(),states=[];
+ let cursor=s,health=null,latestBatch=null,lastVerified=null,maxPending=0,readyTotal=0,holdsTotal=0;
+ const latest=(a,b)=>!a?b||null:!b?a:Date.parse(a)>=Date.parse(b)?a:b;
+ const addGroup=(map,rows,keys)=>{if(!Array.isArray(rows))throw Error('Invalid R302 group');for(const x of rows){if(!keys.every(k=>typeof x[k]==='string')||!r153ValidNumber(x.n))throw Error('Invalid R302 row');const key=JSON.stringify(keys.map(k=>x[k])),old=map.get(key);if(old){old.n+=x.n;if('last_attempt_at'in x)old.last_attempt_at=latest(old.last_attempt_at,x.last_attempt_at);if('last_verified_at'in x)old.last_verified_at=latest(old.last_verified_at,x.last_verified_at);}else map.set(key,{...x});}};
+ for(const part of parts){
+   if(part?.version!=='R98'||part.unit!=='EMPLOYEE_DAY'||part.start_date!==cursor||part.end_date<cursor||part.end_date>e||!Number.isFinite(Date.parse(part.as_of))||!part.summary||!part.completeness||!part.health||!part.csv_intake||part.triage?.version!=='R98'||!Array.isArray(part.daily))throw Error('Invalid R302 part');
+   const len=Math.round((Date.parse(part.end_date)-Date.parse(cursor))/86400000)+1;
+   if(len<1||len>5||part.daily.length!==len)throw Error('Invalid R302 date coverage');
+   for(let i=0;i<len;i++){const x=part.daily[i];if(x.work_date!==datePlusR153(cursor,i)||!R302_DAILY_KEYS.every(k=>r153ValidNumber(x[k])))throw Error('Invalid R302 date row');daily.push(x);}
+   for(const k of R302_DAILY_KEYS){const n=part.daily.reduce((a,x)=>a+x[k],0);if(!r153ValidNumber(part.summary[k])||n!==part.summary[k])throw Error('Invalid R302 daily parity');summary[k]+=n;}
+   const c=part.completeness,a=c.audit_progress,h=part.health;
+   if(!a||!Object.keys(audit).every(k=>r153ValidNumber(a[k]))||a.total!==a.verified+a.pending+a.failed||!r153ValidNumber(c.r86_ready)||!r153ValidNumber(c.r86_holds)||!r153ValidNumber(h.import_pending)||!['POSTCHECK_FAILED','INCOMPLETE_REVIEW','UNVERIFIED_COVERAGE','COMPLETE'].includes(c.status))throw Error('Invalid R302 audit');
+   for(const k of Object.keys(audit))audit[k]+=a[k];
+   addGroup(lanes,part.recovery_lanes,['lane','status']);addGroup(ready,part.r86_ready,['lane']);addGroup(holds,part.r86_holds,['lane','status','reason']);
+   if(part.r86_ready.reduce((n,x)=>n+x.n,0)!==c.r86_ready||part.r86_holds.reduce((n,x)=>n+x.n,0)!==c.r86_holds)throw Error('Invalid R302 queue parity');
+   readyTotal+=c.r86_ready;holdsTotal+=c.r86_holds;states.push(c.status);maxPending=Math.max(maxPending,h.import_pending);lastVerified=latest(lastVerified,h.last_verified_at);
+   health={...h};
+   for(const k of R302_CSV_KEYS){if(!r153ValidNumber(part.csv_intake[k]))throw Error('Invalid R302 CSV');csv[k]+=part.csv_intake[k];}
+   const cb=part.csv_intake.latest_finished_batch;
+   if(cb&&(!latestBatch||Date.parse(cb.finished_at)>Date.parse(latestBatch.finished_at)))latestBatch=cb;
+   times.push(part.as_of);cursor=datePlusR153(part.end_date,1);
+ }
+ if(cursor!==datePlusR153(e,1))throw Error('Incomplete R302 scope');
+ const status=audit.failed>0||states.includes('POSTCHECK_FAILED')?'POSTCHECK_FAILED':states.includes('INCOMPLETE_REVIEW')||maxPending>0?'INCOMPLETE_REVIEW':'UNVERIFIED_COVERAGE';
+ health.import_pending=maxPending;health.last_verified_at=lastVerified;
+ times.push(meta.as_of);times.sort();
+ return {version:'R98',unit:'EMPLOYEE_DAY',start_date:s,end_date:e,scan_from:times[0],as_of:times.at(-1),coverage_finalized:false,summary,daily,
+ recovery_lanes:[...lanes.values()].sort((a,b)=>a.lane.localeCompare(b.lane)||a.status.localeCompare(b.status)),
+ r86_ready:[...ready.values()].sort((a,b)=>a.lane.localeCompare(b.lane)),r86_holds:[...holds.values()].sort((a,b)=>b.n-a.n),health,
+ completeness:{status,scope:'SELECTED_DATE_RANGE',employee_scope_verified:false,source_coverage_verified:false,whole_system_progress_pct:null,whole_system_complete:false,outstanding_signals:status!=='UNVERIFIED_COVERAGE',
+ audit_progress:{...audit,progress_pct:audit.total?Math.round(10000*audit.verified/audit.total)/100:null,basis:'DISTINCT_EMPLOYEE_DAY_AUDIT_POSTCHECK_STATES'},r86_ready:readyTotal,r86_holds:holdsTotal,coverage_note:'FULL_EMPLOYEE_DAY_INVENTORY_AND_SOURCE_COVERAGE_NOT_YET_CERTIFIED'},
+ csv_intake:{...csv,unit:'CSV_SOURCE_ROW',basis:'R90_RECEIPTS_ONLY',latest_finished_batch:latestBatch,held_records_are_historical_review_receipts:true},triage:meta.triage};
+}
+async function loadR98R302(s,e,ac,key,g){
+ const parts=[],total=Math.round((Date.parse(e)-Date.parse(s))/86400000)+1;let checked=0;
+ const current=()=>!ac.signal.aborted&&g===generation&&key===authorizedKey()&&active();
+ async function rpc(name,start,end){if(!current())throw Error('R302 cancelled');let request=app().state.client.rpc(name,{p_start_date:start,p_end_date:end});if(typeof request.abortSignal==='function')request=request.abortSignal(ac.signal);const result=await request;if(!current())throw Error('R302 cancelled');return result;}
+ async function readPart(start,end){
+   const {data,error}=await rpc('ta_get_attendance_recovery_monitor_r98',start,end);
+   if(error){
+     if(String(error.code)==='57014'&&start<end){const n=Math.round((Date.parse(end)-Date.parse(start))/86400000)+1,mid=datePlusR153(start,Math.floor((n-1)/2));await readPart(start,mid);await readPart(datePlusR153(mid,1),end);return;}
+     throw error;
+   }
+   parts.push(data);checked+=Math.round((Date.parse(end)-Date.parse(start))/86400000)+1;
+   notify('กำลังอ่าน Monitor ล่าสุด '+checked+' / '+total+' วัน · ยังไม่สรุปยอดจนกว่าจะอ่านครบ',false);
+ }
+ for(let start=s;start<=e;){const end=[datePlusR153(start,4),e].sort()[0];await readPart(start,end);start=datePlusR153(end,1);}
+ const {data:meta,error}=await rpc('ta_get_attendance_recovery_monitor_meta_r302',s,e);if(error)throw error;
+ return mergeR98R302(parts,meta,s,e);
 }
 async function loadR153(s,e,ac,key,g){
  const parts=[],total=Math.round((Date.parse(e)-Date.parse(s))/86400000)+1;
@@ -269,7 +327,7 @@ async function loadAssurance(s,e,ac){
 }
 function markCompletenessStale(){if(!hasData)return;const e=document.getElementById('r89-state');if(e){e.className='r89-state warn';text(e,'ข้อมูลครั้งก่อน · ยังไม่ได้ยืนยันสถานะล่าสุด')}const r91=document.getElementById('r91-state');if(r91)text(r91,'ข้อมูลครั้งก่อน · ยังไม่ยืนยันล่าสุด')}
 function render(data){const s=data.summary||{},h=data.health||{},ds=Array.isArray(data.daily)?data.daily:[],ready=Array.isArray(data.r86_ready)?data.r86_ready:[],holds=Array.isArray(data.r86_holds)?data.r86_holds:[];
-chip('recovery',h.recovery_enabled?'● Auto Recovery เปิดใช้งาน':'● Auto Recovery หยุด',h.recovery_enabled);chip('worker',h.gi_enabled&&h.gf_enabled?'● GI / GF เปิดใช้งาน':'● Worker ไม่พร้อม',h.gi_enabled&&h.gf_enabled);chip('cron',h.cron_active&&h.last_cron_run?.status==='succeeded'?'● Cron รอบล่าสุดสำเร็จ':h.cron_active?'● Cron เปิดใช้งาน':'● Cron หยุด',h.cron_active&&h.last_cron_run?.status==='succeeded');text($('asof'),(data.start_date && data.end_date ? thaiDate(data.start_date)+' – '+thaiDate(data.end_date)+' · ' : '')+'ข้อมูล ณ '+thaiTime(data.as_of)+' น.');
+chip('recovery',h.recovery_enabled?'● Auto Recovery เปิดใช้งาน':'● Auto Recovery หยุด',h.recovery_enabled);chip('worker',h.gi_enabled&&h.gf_enabled?'● GI / GF เปิดใช้งาน':'● Worker ไม่พร้อม',h.gi_enabled&&h.gf_enabled);chip('cron',h.cron_active&&h.last_cron_run?.status==='succeeded'?'● Cron รอบล่าสุดสำเร็จ':h.cron_active?'● Cron เปิดใช้งาน':'● Cron หยุด',h.cron_active&&h.last_cron_run?.status==='succeeded');text($('asof'),(data.start_date && data.end_date ? thaiDate(data.start_date)+' – '+thaiDate(data.end_date)+' · ' : '')+(data.scan_from&&data.scan_from!==data.as_of?'ตรวจระหว่าง '+thaiTime(data.scan_from)+' – '+thaiTime(data.as_of):'ข้อมูล ณ '+thaiTime(data.as_of))+' น.');
 renderCompleteness(data);
 const queueTotal=ready.reduce((a,x)=>a+Number(x.n||0),0);const cards=[['มี TextTime ในช่วงจับเวลา รอตรวจสอบ',s.window_review,'สัญญาณที่ยังไม่จับคู่ ไม่ใช่ยอดตกหล่นที่ยืนยันแล้ว','warn'],['กู้คืนผ่าน Postcheck',s.recovered_verified,'พนักงาน-วันไม่ซ้ำ จากชุด Audit ที่ติดตาม','good'],['เข้าเกณฑ์ R86 เบื้องต้น',queueTotal,'รายการที่พร้อมเข้าสู่ Preview',''],['รอ Postcheck',s.pending_postcheck,'ตรวจสอบความถูกต้องหลังบันทึก','warn'],['Attendance ว่างทั้งสองด้าน',s.blank_both,'รวมทุกบริบท เช่น วันหยุดและวันลา',''],['Attendance ขาดด้านเดียว',s.partial,'พบเวลาเข้า หรือเวลาออกเพียงด้านเดียว',''],['ต้องรักษาข้อมูลเดิม',s.protected_raw,'มีสัญญาณ TextTime แต่ติดเงื่อนไขรับรอง/รอบ/ลา',''],['Postcheck ไม่ผ่าน',s.postcheck_failed,'รายการที่ต้องตรวจสอบทันที',Number(s.postcheck_failed)>0?'bad':'good']];const kp=clear('kpis');cards.forEach(([label,v,hint,cls])=>{const c=add('article',kp,undefined,'card');add('div',c,label,'k');add('div',c,fmt(v),'v '+cls);add('div',c,hint,'hint')});
 const hp=clear('health');kv(hp,'Cron ล่าสุด',statusName[h.last_cron_run?.status]||h.last_cron_run?.status||'ยังไม่พบ');kv(hp,'Cron เวลาเริ่มล่าสุด',thaiTime(h.last_cron_run?.started_at));kv(hp,'Cron Recovery ปัจจุบัน',data.triage?.recovery_job?.r97_configured?'R97':'ตรวจสอบ');kv(hp,'Cron Snapshot R95 ล่าสุด',thaiTime(data.triage?.evaluation_job?.started_at));kv(hp,'Worker GI ล่าสุด',thaiTime(h.gi_last_tick_at));kv(hp,'สถานะ Worker GI',h.gi_last_status||'—');kv(hp,'จำนวนที่ Worker ทำวันนี้ / จำกัด',fmt(h.gi_daily_handled)+' / '+fmt(h.gi_daily_limit));kv(hp,'TextTime ที่ยังไม่เสร็จ',fmt(h.import_pending),h.import_pending?'warn':'good');kv(hp,'กู้คืนยืนยันล่าสุด',thaiTime(h.last_verified_at));
@@ -304,22 +362,16 @@ async function load(){
  try{
    // Load the fast operational monitor first; its result remains independent of R153.
    try{
-     let request=app().state.client.rpc("ta_get_attendance_recovery_monitor_r98",{p_start_date:s,p_end_date:e});
-     if(typeof request.abortSignal==="function")request=request.abortSignal(ac.signal);
-     const {data,error}=await request;if(!isCurrent())return;
-     if(error){
-       if(["42501","PGRST301","PGRST302"].includes(String(error.code))){
-         hasData=false;$("content").hidden=true;hideR153();notify("เซสชันหมดอายุหรือไม่มีสิทธิ์ HR Admin กรุณาเข้าสู่ระบบใหม่",true);return;
-       }
-       throw error;
-     }
+     const data=await loadR98R302(s,e,ac,key,g);if(!isCurrent())return;
      if(data?.version!=="R98"||!data.summary||!data.completeness||!data.csv_intake||!data.triage)throw Error("Unexpected response");
      render(data);baseReady=true;
      const assurance=await loadAssurance(s,e,ac);if(!isCurrent())return;
      renderAssurance(assurance);renderTriage(data);
      notify("โหลด Monitor แล้ว · กำลังตรวจความคืบหน้า R153…",false);
    }catch(err){
-     if(!isCurrent())return;baseError=true;markCompletenessStale();
+     if(!isCurrent())return;
+     if(["42501","PGRST301","PGRST302"].includes(String(err?.code))){hasData=false;$("content").hidden=true;hideR153();notify("เซสชันหมดอายุหรือไม่มีสิทธิ์ HR Admin กรุณาเข้าสู่ระบบใหม่",true);return;}
+     baseError=true;markCompletenessStale();
      notify("ไม่สามารถโหลด Monitor ล่าสุดได้"+(hasData?" · แสดงข้อมูลครั้งก่อน":"")+" · กำลังตรวจ R153 แยกต่างหาก",true);
    }
    if(ac.signal.aborted)throw Error("Monitor timed out");
