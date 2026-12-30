@@ -1,3 +1,4 @@
+/* R301 · bounded sequential reads, timeout-only splitting, fast base monitor first. */
 /* R245 · distinguish current preliminary evaluation within R153 context review; audit progress unchanged. */
 (()=>{
 "use strict";
@@ -72,13 +73,30 @@ function mergeR153(parts,s,e){
  return {start:s,end:e,summary,selected,daily,oldest:times.sort()[0],latest:times[times.length-1],checkedScopeClear,evaluationContextAvailable};
 }
 async function loadR153(s,e,ac,key,g){
- const parts=[];
+ const parts=[],total=Math.round((Date.parse(e)-Date.parse(s))/86400000)+1;
+ let checked=0;
+ function isCurrent(){return !ac.signal.aborted&&g===generation&&key===authorizedKey()&&active();}
+ async function readPart(start,end){
+   if(!isCurrent())throw Error('R153 cancelled');
+   let request=app().state.client.rpc('ta_get_attendance_recovery_completion_r153',{p_start_date:start,p_end_date:end});
+   if(typeof request.abortSignal==='function')request=request.abortSignal(ac.signal);
+   const {data,error}=await request;
+   if(!isCurrent())throw Error('R153 cancelled');
+   if(error){
+     // Split only a confirmed PostgreSQL statement timeout; do not retry authorization or data errors.
+     if(String(error.code)==='57014'&&start<end){
+       const days=Math.round((Date.parse(end)-Date.parse(start))/86400000)+1;
+       const middle=datePlusR153(start,Math.floor((days-1)/2));
+       await readPart(start,middle);await readPart(datePlusR153(middle,1),end);return;
+     }
+     throw error;
+   }
+   parts.push(data);checked+=Math.round((Date.parse(end)-Date.parse(start))/86400000)+1;
+   r153Message('กำลังตรวจข้อมูลล่าสุด '+checked+' / '+total+' วัน · ยังไม่สรุปยอดจนกว่าจะตรวจครบ');
+ }
  for(let start=s;start<=e;){
-    if(ac.signal.aborted||g!==generation||key!==authorizedKey()||!active())throw Error('R153 cancelled');
-    const end=[datePlusR153(start,6),e].sort()[0];
-    let request=app().state.client.rpc('ta_get_attendance_recovery_completion_r153',{p_start_date:start,p_end_date:end});
-    if(typeof request.abortSignal==='function')request=request.abortSignal(ac.signal);
-    const {data,error}=await request;if(error)throw error;parts.push(data);start=datePlusR153(end,1);
+   const end=[datePlusR153(start,2),e].sort()[0];
+   await readPart(start,end);start=datePlusR153(end,1);
  }
  return mergeR153(parts,s,e);
 }
@@ -270,7 +288,58 @@ function setNav(show){for(const id of ["r88-nav","r88-admin-card"]){document.get
 function stop(){clearInterval(timer);timer=null;generation++;controller?.abort();controller=null;busy=false;for(const id of ["refresh","current","previous","start","end"])if($(id))$(id).disabled=false}
 function wipe(){stop();hideR153();hasData=false;$("content").hidden=true;for(const id of ["completeness","kpis","health","queue","bars","daily","lanes","holds"])clear(id);for(const id of ["recovery","worker","cron","asof"])text($(id),"");notify("กรุณาเข้าสู่ระบบด้วย HR Admin",false)}
 function sync(){const key=authorizedKey();if(key!==sessionKey){wipe();sessionKey=key;}setNav(!!key);if(!key&&app()?.state?.currentPage===PAGE){app()?.switchPage?.("dashboard");}}
-async function load(){const key=authorizedKey();if(!key||!active()||busy)return;const s=$("start").value,e=$("end").value,n=(Date.parse(e)-Date.parse(s))/86400000;if(!s||!e||s<'2026-11-01'||e>lastPastDay()||n<0||n>30){notify("กรุณาเลือกช่วงย้อนหลังไม่เกิน 31 วัน ตั้งแต่ 1 พ.ย. 2569 และไม่รวมวันนี้",true);return;}const g=++generation;busy=true;$("refresh").disabled=true;$("current").disabled=true;$("previous").disabled=true;$("start").disabled=true;$("end").disabled=true;notify("กำลังอ่านข้อมูลล่าสุดจาก Production…",false);const ac=new AbortController();controller=ac;const timeout=setTimeout(()=>ac.abort(),60000);r153Message("กำลังตรวจข้อมูลต้นทางและผล Attendance ล่าสุด…");try{try{const report=await loadR153(s,e,ac,key,g);if(g!==generation||key!==authorizedKey()||!active())return;renderR153(report);}catch(err){if(g!==generation||key!==authorizedKey()||!active())return;r153Message("ไม่สามารถอ่านผล R153 ล่าสุดได้ กรุณารีเฟรชใหม่ · ไม่ใช้ข้อมูลครั้งก่อนยืนยันว่าครบ");}if(ac.signal.aborted)throw Error("Monitor timed out");let request=app().state.client.rpc("ta_get_attendance_recovery_monitor_r98",{p_start_date:s,p_end_date:e});if(typeof request.abortSignal==="function")request=request.abortSignal(ac.signal);const {data,error}=await request;if(g!==generation||key!==authorizedKey()||!active())return;if(error){if(["42501","PGRST301","PGRST302"].includes(String(error.code))){hasData=false;$("content").hidden=true;notify("เซสชันหมดอายุหรือไม่มีสิทธิ์ HR Admin กรุณาเข้าสู่ระบบใหม่",true);return;}throw error;}if(data?.version!=="R98"||!data.summary||!data.completeness||!data.csv_intake||!data.triage)throw Error("Unexpected response");const assurance=await loadAssurance(s,e,ac);if(g!==generation||key!==authorizedKey()||!active())return;render(data);renderAssurance(assurance);renderTriage(data);$("notice").hidden=true;}catch(err){if(g!==generation||key!==authorizedKey()||!active())return;markCompletenessStale();notify((ac.signal.aborted?"การอ่านข้อมูลเกินเวลาที่กำหนด":"ไม่สามารถโหลดข้อมูล Monitor ได้")+(hasData?" · แสดงข้อมูลครั้งก่อน":"")+" กรุณาลองรีเฟรชอีกครั้ง",true);}finally{clearTimeout(timeout);if(g===generation){controller=null;busy=false;for(const id of ["refresh","current","previous","start","end"])$(id).disabled=false;}}}
+async function load(){
+ const key=authorizedKey();if(!key||!active()||busy)return;
+ const s=$("start").value,e=$("end").value,n=(Date.parse(e)-Date.parse(s))/86400000;
+ if(!s||!e||s<'2026-11-01'||e>lastPastDay()||n<0||n>30){notify("กรุณาเลือกช่วงย้อนหลังไม่เกิน 31 วัน ตั้งแต่ 1 พ.ย. 2569 และไม่รวมวันนี้",true);return;}
+ const g=++generation;busy=true;
+ for(const id of ["refresh","current","previous","start","end"])$(id).disabled=true;
+ // Stop dashboard-only evaluation before starting Monitor; no overlapping new read requests.
+ document.dispatchEvent(new Event('timeclock:recovery-loading-r301'));
+ markCompletenessStale();notify("กำลังอ่านข้อมูลล่าสุดจาก Production…",false);
+ const ac=new AbortController();controller=ac;const timeout=setTimeout(()=>ac.abort(),180000);
+ const isCurrent=()=>g===generation&&key===authorizedKey()&&active();
+ let baseReady=false,baseError=false;
+ r153Message("กำลังตรวจข้อมูลต้นทางและผล Attendance ล่าสุด…");
+ try{
+   // Load the fast operational monitor first; its result remains independent of R153.
+   try{
+     let request=app().state.client.rpc("ta_get_attendance_recovery_monitor_r98",{p_start_date:s,p_end_date:e});
+     if(typeof request.abortSignal==="function")request=request.abortSignal(ac.signal);
+     const {data,error}=await request;if(!isCurrent())return;
+     if(error){
+       if(["42501","PGRST301","PGRST302"].includes(String(error.code))){
+         hasData=false;$("content").hidden=true;hideR153();notify("เซสชันหมดอายุหรือไม่มีสิทธิ์ HR Admin กรุณาเข้าสู่ระบบใหม่",true);return;
+       }
+       throw error;
+     }
+     if(data?.version!=="R98"||!data.summary||!data.completeness||!data.csv_intake||!data.triage)throw Error("Unexpected response");
+     render(data);baseReady=true;
+     const assurance=await loadAssurance(s,e,ac);if(!isCurrent())return;
+     renderAssurance(assurance);renderTriage(data);
+     notify("โหลด Monitor แล้ว · กำลังตรวจความคืบหน้า R153…",false);
+   }catch(err){
+     if(!isCurrent())return;baseError=true;markCompletenessStale();
+     notify("ไม่สามารถโหลด Monitor ล่าสุดได้"+(hasData?" · แสดงข้อมูลครั้งก่อน":"")+" · กำลังตรวจ R153 แยกต่างหาก",true);
+   }
+   if(ac.signal.aborted)throw Error("Monitor timed out");
+   try{
+     const report=await loadR153(s,e,ac,key,g);if(!isCurrent())return;renderR153(report);
+     if(baseReady&&!baseError)$("notice").hidden=true;
+     else notify("ตรวจ R153 ล่าสุดสำเร็จ · ข้อมูล Monitor ส่วนอื่นยังอ่านไม่สำเร็จ กรุณารีเฟรชอีกครั้ง",true);
+   }catch(err){
+     if(!isCurrent())return;
+     r153Message("ไม่สามารถอ่านผล R153 ล่าสุดได้ กรุณารีเฟรชใหม่ · ไม่ใช้ข้อมูลครั้งก่อนยืนยันว่าครบ");
+     notify(baseReady?"Monitor โหลดแล้ว แต่ยังตรวจความคืบหน้า R153 ไม่ครบ":"ไม่สามารถอ่านผลล่าสุดครบทุกส่วน กรุณารีเฟรชอีกครั้ง",true);
+   }
+ }catch(err){
+   if(!isCurrent())return;
+   r153Message("ยังตรวจความคืบหน้า R153 ไม่ครบ · ไม่ใช้ข้อมูลครั้งก่อนยืนยันว่าครบ");
+   notify(ac.signal.aborted?"การอ่านข้อมูลเกินเวลาที่กำหนด กรุณาลองรีเฟรชอีกครั้ง":"ไม่สามารถโหลดข้อมูลล่าสุดได้",true);
+ }finally{
+   clearTimeout(timeout);if(g===generation){controller=null;busy=false;for(const id of ["refresh","current","previous","start","end"])$(id).disabled=false;}
+ }
+}
 function restartTimer(){clearInterval(timer);timer=null;if($("auto").checked&&active()&&authorizedKey())timer=setInterval(()=>{if(document.visibilityState==="visible"&&active())load()},300000)}
 function activate(){sync();if(!authorizedKey()||!active())return;$("start").max=$("end").max=lastPastDay();if(!$("start").value||!$("end").value)chooseMonth(false);restartTimer();load()}
 function deactivate(){stop();for(const id of ["refresh","current","previous","start","end"])$(id).disabled=false;}
